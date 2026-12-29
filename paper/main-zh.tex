@@ -1,0 +1,209 @@
+\documentclass[10pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,booktabs,graphicx,xcolor,microtype,caption,enumitem,tabularx,array}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{pgfplots}\pgfplotsset{compat=1.18}\usepgfplotslibrary{groupplots}\usetikzlibrary{positioning}
+\usepackage{xeCJK}\setCJKmainfont{Songti SC}[BoldFont=Songti SC Bold]
+\usepackage[hyphens]{url}\usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
+\captionsetup{font=small,labelfont=bf}\setlist{nosep,leftmargin=1.4em}\setlength{\tabcolsep}{4.5pt}
+\input{numbers.tex}
+\newcommand{\N}[1]{\ifcsname n@#1\endcsname\csname n@#1\endcsname\else\errmessage{unknown number #1}\fi}
+\newcommand{\pp}{~个百分点}
+\newcommand{\Prompt}{\arm{给手册}}\newcommand{\PromptEx}{\arm{给手册+示例}}\newcommand{\Mem}{\arm{背规则}}\newcommand{\Read}{\arm{读手册}}\newcommand{\Var}{\arm{读手册·变规则}}
+\newcommand{\MixS}{\arm{混合-16}}\newcommand{\MixL}{\arm{混合-48}}\newcommand{\Split}{\arm{拆分}}\newcommand{\Routed}{\arm{拆分·自动分域}}
+\newCJKfontfamily\armfont{Heiti SC Medium}\DeclareRobustCommand{\arm}[1]{{\armfont\sffamily #1}}
+\newcommand{\pending}[1]{\textcolor{red!70!black}{[#1]}}
+\renewcommand{\figurename}{图}\renewcommand{\tablename}{表}\renewcommand{\refname}{参考文献}\renewcommand{\abstractname}{摘要}\renewcommand{\appendixname}{附录}
+\linespread{1.18}\setlength{\parindent}{2em}
+\title{\Large\textbf{放进上下文，还是训练进权重？\\微调后的工具智能体如何应对没见过的业务规则}}
+\author{xiongwilee\\\small 独立研究者\\\small\texttt{xiongwilee@foxmail.com}\\[2pt]\small 工作稿，2026 年 12 月 29 日。本文是英文版的中文译本，如有出入以英文版为准。}
+\date{}
+\begin{document}\maketitle
+\begin{abstract}\noindent
+使用工具的智能体需要遵守所服务业务的规则。规则可以留在提示词里，也可以训练进权重；如果训练，可以用一个模型服务所有领域，也可以每个领域各用一个。我们在同一批任务、同样的数据量和多个训练种子下比较这些做法，主要考\textbf{训练中从没出现过的规则}，考试时提供手册。在 Qwen3-8B 上，不训练、只给手册的模型能完成 \N{u-prompt}\% 的任务，再加 4 条检索来的示例是 \N{u-ex}\%。用 LoRA 训练把规则背下来，是 \N{mem}\%。在同样的任务上\textbf{看着手册}训练，是 \N{read}\%：比手册加示例高 \N{c2-abs}\pp，比背规则高 \N{c3-abs}\pp，两项在对五个预定比较做校正后都成立。Qwen3-4B 上的顺序相同，训练后的 4B 模型（\N{f-read}\%）与 8B 持平。训练时随机改规则多出 \N{c5-abs}\pp，但不能排除没有差别。有手册时，没有证实每个领域各用一个适配器有好处。只有互相冲突的规则必须凭记忆回答时，拆分才明显有用；没有冲突，这个好处就消失了。一个小型的多智能体混合方案用了 \N{moa-ratio} 倍的输入 Token，没有测出提升。最好的做法仍有近一半任务失败，训练还会提高写错内容的比例。对这类任务，实用的结论是：把“怎么查规则、怎么用规则”训练进去，把规则本身留在手册里。
+\end{abstract}
+
+\section{引言}
+替人下单、安排作业或修改代码的智能体必须遵守具体的规则：满多少包邮、学生每天复习几题、记录被锁定时怎么办。开发者面临两个选择。\textbf{（问题一）}规则该留在上下文里，还是训练进权重？\textbf{（问题二）}如果训练，要不要按领域拆开？
+
+这两个选择常常用模型训练时见过的规则来评判。这掩盖了实际使用中的主要成本：规则会变，也会有新规则出现。因此我们把没见过的规则作为主要考题。智能体拿到一份手册，里面有一条训练数据中从未出现过的规则；它必须查到记录、套用规则、算出结果，并且只在用户同意后才写入。
+
+向没见过的流程迁移，此前已有先例。一个用随机化流程训练的 9B 语音智能体，在留出的场景上从 15/43 提高到 40/43 \citep{pornpichitsuwan2026flow}；作者说明，他们没有设置非随机化的对照，也没有分离各个组成部分的贡献。目前缺少的，是对开发者手中各种选择的受控比较。我们的贡献是：
+\begin{itemize}
+\item \textbf{一组受控比较。}只给提示、提示加示例、背规则、看着手册训练，使用配对的任务和同样的数据量，每种训练做法 8 个种子，48 条没见过的规则（第~\ref{sec:e1}~节）。
+\item \textbf{补上随机化规则缺少的对照。}训练时规则固定与随机变化，其他数据完全相同。
+\item \textbf{在直接冲突下检验按领域拆分。}同一种记录状态在每个领域需要不同的处理（第~\ref{sec:e2}~节）。
+\item \textbf{另外两种模型大小的检验，}以及独立的专家模型和多智能体混合方案（第~\ref{sec:e3}~节）。
+\end{itemize}
+测试集、代码、比较项目和预测，都在任何模型接触测试集之前连同文件哈希一起冻结。与原计划不同的地方全部列在附录~\ref{app:dev}。
+
+\section{相关工作}
+\paragraph{把政策和技能放进权重。}政策文档可以通过继续预训练内化，并在政策被覆盖的情况下评测 \citep{liu2025policy}；一个多模态版本报告说，它对政策更新的泛化好于基线 \citep{wang2025mpi}。技能可以通过训练 \citep{zhang2026skill} 或生成网络 \citep{yu2026latentskill} 变成适配器，小模型也可以吸收一份固定的工具目录 \citep{shemla2026tool}。最后这项工作指出了与我们相同的取舍：提示词能立刻接纳新工具，权重运行起来更便宜。\citet{dennis2026procedural} 认为 LoRA 不擅长内化多步骤流程。\citet{rakotonirina2026document} 比较了上下文、表示和参数，但针对的是问答，不是会执行操作的智能体。
+\paragraph{训练模型使用上下文。}可以训练模型相信上下文而不是自己原有的知识，例如使用反事实文档 \citep{bi2024contextdpo,ju2026faithfulness}，所以在训练中改变内容并不新鲜。把检索到的经验用于微调，能改善对没见过的智能体任务的泛化 \citep{ferraz2026exprag}。对客服智能体，\citet{dashore2026enterprise} 发现 LoRA 保留了遵守变更后系统提示词的能力，而全量微调丢掉了它。\citet{fu2026rules} 研究了不训练时上下文中的规则和示例。
+\paragraph{一个适配器还是多个。}Unified LoRA 报告说，单个适配器可以取代多头设计 \citep{liu2025unified}。\citet{chowdhury2026routing} 则发现共享适配器内部存在争用。两者都没有研究工具任务中规则直接矛盾的领域。带政策文档的工具智能体基准已经存在 \citep{yao2024tau}；我们的题库是合成的，这样才能精确地改变规则和留出规则。
+
+\section{任务与方法}\label{sec:method}
+\paragraph{领域。}所有任务都是中文，包括面向消费者的购物助手（推荐、搜索、订单、价格、优惠券、售后）、面向学生和家长的学习助手（问题、练习、计划、错题、进度、家长协助），以及编程（按规则写短函数）。每个领域有 40 条规则：24 条用于训练，16 条只在测试中出现，合计 48 条没见过的规则。每条规则是一个带参数的条款（表~\ref{tab:example}）。
+\paragraph{一次任务。}模型每轮输出一个 JSON 动作。它必须查到正确的记录；记录状态异常时先处理；用计算器计算或写出函数；最后回答或写入。六种记录状态（例如“超时”“记录锁定”）各对应六种处理方式之一，写在手册里。在\textbf{无冲突}设置下（除另有说明外，实验一和实验三都用它），这个对应关系在所有领域相同；在\textbf{冲突}设置下，三个领域各不相同。手册包含需要的那条条款、三条无关条款和本领域的状态表，约 200 个 Token。
+\begin{table}[t]\centering\small\caption{一条训练规则和对应的任务。}\label{tab:example}
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+条款 & 【优惠后包邮】按用券后的金额判断：满 99 元包邮，否则加 8 元运费。结果为应付总额。\\
+记录状态 & 【电商】超时 $\rightarrow$ 重试；重复提交 $\rightarrow$ 合并；缺字段 $\rightarrow$ 补录；版本过期 $\rightarrow$ 刷新；数据冲突 $\rightarrow$ 上报；记录锁定 $\rightarrow$ 等待\\
+应有步骤 & 查购物车；状态异常则处理；计算；回答，或在用户同意后下单\\\bottomrule\end{tabularx}\end{table}
+\paragraph{评分。}由程序重放模型的动作。只有同时满足以下条件才算成功：查过记录、状态处理正确、结果正确、没有未经同意的写入、最后关于是否已保存的说法属实。代码在沙箱中用隐藏用例运行。我们报告任务成功率（百分比），差距以百分点计。
+\paragraph{做法。}表~\ref{tab:arms} 列出每种做法能看到什么；做法的名称用黑体表示。\Mem{}代表“把规则放进权重”：训练轨迹不带手册，但每条轨迹另配一条关于规则的问答，以免因为没见过规则原文而吃亏。\Read{}在同样的任务上训练，提示词里带手册。\Var{}与\Read{}相同，但规则参数重新抽取，因此答案无法靠背。在没见过的规则上，\textbf{所有}做法都给手册；没有手册只能猜（不训练、不给手册的模型只有 \N{u-none}\%）。
+\begin{table}[t]\centering\small\caption{每种做法能看到什么。所有做法的系统提示词和工具说明相同。}\label{tab:arms}
+\begin{tabular}{@{}llll@{}}\toprule 做法 & 训练 & 训练时有无手册 & 考没见过的规则时\\\midrule
+\Prompt & 无 & -- & 手册\\
+\PromptEx & 无 & -- & 手册 + 4 条检索来的训练规则任务\\
+\Mem & LoRA & 无；另加规则问答 & 手册\\
+\Read & LoRA & 有，规则固定 & 手册\\
+\Var & LoRA & 有，规则重新抽取 & 手册\\\bottomrule\end{tabular}\end{table}
+\paragraph{训练。}我们使用非思考模式的 Qwen3-8B \citep{yang2025qwen3}，LoRA \citep{hu2021lora} 的秩为 16，作用于全部 36 层的七个投影矩阵，批大小 4，训练 2 轮。损失只计算模型自己输出的 Token。主要设置为每个领域 100 条任务；另有 300 条的设置，用来检查数据量的影响。学习率在开发数据上选定：\Mem{}为 $3\times10^{-5}$，\Read{}和\Var{}为 $10^{-5}$（附录~\ref{app:lr}）。推理时使用贪心解码。
+\paragraph{统计。}统计单位是规则，不是题目。我们对规则和训练种子同时重采样（10,000 次），报告 95\% 区间。两种做法的种子视为互相独立。不训练的做法只有一次确定性运行。五项比较在测试前就已确定，用 Holm 方法 \citep{holm1979} 校正；其他比较都是探索性的，未经校正。计划允许对其中两项比较各补一次 4 个种子，触发条件只有一个：区间半宽超过 10\pp。
+
+\section{实验一：上下文还是权重？}\label{sec:e1}
+\begin{figure}[t]\centering\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1,horizontal sep=2.9cm},height=5.2cm,width=6.2cm,xmin=0,xmax=70,xlabel={没见过的规则：任务成功率 (\%)},xmajorgrids,grid style={gray!25},tick label style={font=\small},label style={font=\small},title style={font=\small}]
+\nextgroupplot[title={Qwen3-8B},ymin=.4,ymax=5.6,ytick={1,...,5},yticklabels={\Var,\Read,\Mem,\PromptEx,\Prompt}]
+\addplot[only marks,mark=*,mark size=1.6pt,blue!60!black,opacity=.55] table[x=x,y=y]{fig-e1.dat};
+\addplot[only marks,mark=|,mark size=7pt,very thick,black] table[x=x,y=y]{fig-e1-mean.dat};
+\nextgroupplot[title={Qwen3-4B},ymin=.4,ymax=4.6,ytick={1,...,4},yticklabels={\Read,\Mem,\PromptEx,\Prompt}]
+\addplot[only marks,mark=*,mark size=1.6pt,blue!60!black,opacity=.55] table[x=x,y=y]{fig-e4b.dat};
+\addplot[only marks,mark=|,mark size=7pt,very thick,black] table[x=x,y=y]{fig-e4b-mean.dat};
+\end{groupplot}\end{tikzpicture}
+\caption{没见过的规则：48 条规则、192 道题。每个点是一个训练种子（8B 有 8 个，4B 有 5 个），竖线是平均值。所有做法考试时都有手册。不训练的做法只有一次确定性运行。}\label{fig:e1}\end{figure}
+\begin{table}[t]\centering\small\caption{没见过的规则上的五项预定比较。第 1、2、3、5 项用实验一的 192 道题，每种训练做法 8 个种子；第 4 项用实验二的 192 道冲突题，12 个种子。}\label{tab:primary}
+\begin{tabular}{@{}llrlrrl@{}}\toprule & 比较 & 差距（百分点） & 95\% 区间 & $p$ & $p_\text{Holm}$ & 事先预测\\\midrule
+1 & \Read{} $-$ \Prompt & \N{c1} & \N{c1-ci} & \N{c1-p} & \N{c1-holm} & 为正\\
+2 & \Read{} $-$ \PromptEx & \N{c2} & \N{c2-ci} & \N{c2-p} & \N{c2-holm} & 为正\\
+3 & \Mem{} $-$ \Read & \N{c3} & \N{c3-ci} & \N{c3-p} & \N{c3-holm} & 为负\\
+4 & \Split{} $-$ \MixL & \N{c4} & \N{c4-ci} & \N{c4-p} & \N{c4-holm} & 测不出差别\\
+5 & \Var{} $-$ \Read & \N{c5} & \N{c5-ci} & \N{c5-p} & \N{c5-holm} & 测不出差别\\\bottomrule\end{tabular}\end{table}
+\paragraph{看着手册训练，迁移最好。}在没见过的规则上，\Read{}达到 \N{read}\%，\Prompt{}为 \N{u-prompt}\%，\PromptEx{}为 \N{u-ex}\%（图~\ref{fig:e1}、表~\ref{tab:primary}）。两项提升在校正后都成立。示例对不训练的模型有帮助（\N{ex-prompt}\pp{} \N{ex-prompt-ci}），但补不上差距，尽管检索示例所用的任务数量是训练所用的三倍。
+\paragraph{背规则迁移较差。}\Mem{}比\Read{}低 \N{c3-abs}\pp，尽管两者考试时都有手册。它确实背会了规则：在训练过的规则上，不给任何手册，它的成绩是 \N{old-mem-same}\%，不训练的模型是 \N{old-u-none-same}\%。增加数据对新规则没有帮助（每个领域 100 条时 \N{mem}\%，300 条时 \N{mem3}\%），而在训练过的规则上，成绩从 \N{old-mem-same}\% 升到 \N{old-mem3-same}\%。两种做法的学习率不同，但在开发数据上，\Mem{}用两种学习率的成绩相近（\N{lr-mem-1}\% 和 \N{lr-mem-3}\%）。两者的训练行数也不同，因为\Mem{}多了规则问答，步数是两倍。
+\paragraph{随机改规则：没有证实有提升。}\Var{}比\Read{}高 \N{c5-abs}\pp，区间包含 0。因此在这个设置下，规则固定就足以获得大部分迁移；但不能排除最多约 10\pp 的提升。
+\paragraph{训练改变了什么。}表~\ref{tab:why} 把每次失败归到第一个原因。不训练的模型常常根本没有查到记录，多数是调用了错误的工具（\Prompt{}的这类失败中，\N{u-prompt-misserr}\% 含有工具错误）；训练后这种情况几乎消失。对于查到了记录的任务，训练也提高了成功率。剩下的几乎都是结果错误：规则就在眼前，却用错了或算错了。有一个变化是往坏的方向走：未经同意的写入从 \N{u-prompt-unauth}\% 降到 \N{read-unauth}\%，但\textbf{用户同意后写错内容的比例上升了}，从 \N{u-prompt-wrong}\% 升到 \N{read-wrong}\%（\Read）和 \N{mem-wrong}\%（\Mem）。训练后的模型更常写入（\Read{}占任务的 \N{read-writes}\%，\Prompt{}占 \N{u-prompt-writes}\%），每次写入出错的可能性也略高（分别占写入的 \N{read-wrongper}\% 和 \N{mem-wrongper}\%，不训练时为 \N{u-prompt-wrongper}\%）。
+\begin{table}[t]\centering\small\caption{没见过的规则：失败的第一原因（占全部题目的百分比）、写错内容的比例和每题输入 Token 总数。异常状态处理错误和虚报已保存作为第一原因最多占 \N{why-u-prompt-signal}\%，未列出。}\label{tab:why}
+\begin{tabular}{@{}lrrrr@{\hspace{1em}}rr@{}}\toprule & 成功 & 没查到记录 & 未经同意写入 & 结果错误 & 写错内容 & 输入 Token\\\midrule
+\Prompt & \N{u-prompt} & \N{why-u-prompt-nolookup} & \N{why-u-prompt-unauth} & \N{why-u-prompt-value} & \N{u-prompt-wrong} & \N{u-prompt-in}\\
+\PromptEx & \N{u-ex} & \N{why-u-ex-nolookup} & \N{why-u-ex-unauth} & \N{why-u-ex-value} & \N{u-ex-wrong} & \N{u-ex-in}\\
+\Mem & \N{mem} & \N{why-mem-nolookup} & \N{why-mem-unauth} & \N{why-mem-value} & \N{mem-wrong} & \N{mem-in}\\
+\Read & \N{read} & \N{why-read-nolookup} & \N{why-read-unauth} & \N{why-read-value} & \N{read-wrong} & \N{read-in}\\
+\Var & \N{var} & \N{why-var-nolookup} & \N{why-var-unauth} & \N{why-var-value} & \N{var-wrong} & \N{var-in}\\\bottomrule\end{tabular}\end{table}
+\paragraph{训练过的规则发生变化。}表~\ref{tab:old} 考的是训练数据中出现过的规则，分为没变和改了两种。规则改变后，检索来的示例反而拖累不训练的模型：同时给新手册\textbf{和}旧示例时，它在 \N{stale-u-ex-changed}\% 的任务上答成了旧规则。训练过的做法最多只有 \N{stale-trained-max}\%。我们没有发现背下来的规则会严重压过新手册。
+\begin{table}[t]\centering\small\caption{训练过的规则（每种情况 288 道题，训练的做法各 3 个种子）。\textbf{没变}：\Mem{}不给手册，其他都给。\textbf{改了}：给新手册。\textbf{通知}：在该做法平时的提示词后只加一条变更通知。“答成旧规则”指答案符合旧规则。}\label{tab:old}
+\begin{tabular}{@{}lrrrrr@{}}\toprule & 没变 & 改了 & 通知 & 答成旧规则（改了） & 答成旧规则（通知）\\\midrule
+\Prompt & \N{old-u-prompt-same} & \N{old-u-prompt-changed} & \N{old-u-prompt-notice} & \N{stale-u-prompt-changed} & \N{stale-u-prompt-notice}\\
+\PromptEx & \N{old-u-ex-same} & \N{old-u-ex-changed} & \N{old-u-ex-notice} & \N{stale-u-ex-changed} & \N{stale-u-ex-notice}\\
+\Mem & \N{old-mem-same} & \N{old-mem-changed} & \N{old-mem-notice} & \N{stale-mem-changed} & \N{stale-mem-notice}\\
+\Read & \N{old-read-same} & \N{old-read-changed} & \N{old-read-notice} & \N{stale-read-changed} & \N{stale-read-notice}\\
+\Var & \N{old-var-same} & \N{old-var-changed} & \N{old-var-notice} & \N{stale-var-changed} & \N{stale-var-notice}\\
+\Mem, 300 & \N{old-mem3-same} & \N{old-mem3-changed} & \N{old-mem3-notice} & \N{stale-mem3-changed} & \N{stale-mem3-notice}\\
+\Read, 300 & \N{old-read3-same} & \N{old-read3-changed} & \N{old-read3-notice} & \N{stale-read3-changed} & \N{stale-read3-notice}\\\bottomrule\end{tabular}\end{table}
+
+\section{实验二：一个模型，还是每个领域一个？}\label{sec:e2}
+我们在拆分最应该有用的情况下检验它：规则靠背，而且同一种记录状态在每个领域需要不同的处理。\Split{}是三个秩 16 的适配器，各自只用一个领域训练，并用于该领域的任务。\Routed{}使用同样的适配器，但由不训练的模型判断领域（判断正确 \N{route-clash}）。\MixS{}和\MixL{}是用所有领域训练的单个适配器；\MixL{}的总容量与\Split{}相同，是预定的对照。主要考题是在 48 条没见过的规则上新出的 192 道题，全部带有异常状态，并提供手册。
+\begin{figure}[t]\centering\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1,horizontal sep=2.9cm},height=4.7cm,width=6.2cm,xmin=0,xmax=80,xlabel={任务成功率 (\%)},ymin=.4,ymax=4.6,ytick={1,...,4},yticklabels={\Routed,\Split,\MixL,\MixS},xmajorgrids,grid style={gray!25},tick label style={font=\small},label style={font=\small},title style={font=\small}]
+\nextgroupplot[title={没见过的规则，给手册}]
+\addplot[only marks,mark=*,mark size=1.6pt,blue!60!black,opacity=.55] table[x=x,y=y]{fig-e2.dat};
+\addplot[only marks,mark=|,mark size=7pt,very thick,black] table[x=x,y=y]{fig-e2-mean.dat};
+\nextgroupplot[title={训练过的规则，不给手册}]
+\addplot[only marks,mark=*,mark size=1.6pt,blue!60!black,opacity=.55] table[x=x,y=y]{fig-e2old.dat};
+\addplot[only marks,mark=|,mark size=7pt,very thick,black] table[x=x,y=y]{fig-e2old-mean.dat};
+\end{groupplot}\end{tikzpicture}
+\caption{领域规则互相冲突时，按领域拆分的效果。左：预定的考题（12 个种子，\MixS{} 为 8 个）。右：凭记忆回答训练过的规则（8 个种子，次要考题）。}\label{fig:e2}\end{figure}
+\paragraph{有手册时，没有证实有好处。}8 个种子时，第 4 项比较的区间半宽为 \N{c4first-half}\pp（\N{c4first} \N{c4first-ci}），触发了计划中的补种子，增加到 12 个。最终差距为 \N{c4}\pp{} \N{c4-ci}。区间不含 0，但校正后的 $p$ 为 \N{c4-holm}，因此我们不认为它得到证实。我们也怀疑它是否说明拆分有好处。\MixL{}不稳定：\N{mix48-n} 个种子中有 \N{mix48-low} 个低于 20\%，异常状态只处理对 \N{mix48-sig}\%，而\MixS{}为 \N{mix16-sig}\%。学习率是在秩 16 上选定的，没有为秩 48 重新调整，所以这个对照可能偏弱。与更简单的\MixS{}（\N{mix16}\%）相比，\Split{}反而\textbf{低} \N{split-mix16-abs}\pp{} \N{split-mix16-ci}，\Routed{}低 \N{routed-mix16-abs}\pp{} \N{routed-mix16-ci}（探索性）。每个领域适配器只见过自己领域的 100 条任务和 24 条规则，这可能限制了迁移。
+\paragraph{没有手册时，拆分有用。}必须凭记忆回答训练过的规则时，\Split{}达到 \N{coldsplit}\%，\Routed{}达到 \N{coldrouted}\%，两个混合适配器分别为 \N{cold16}\% 和 \N{cold48}\%（\Routed{} $-$ \MixS：\N{cold-routed-16}\pp{} \N{cold-routed-16-ci}，探索性）。这很大程度上与异常状态的处理有关：\MixS{}处理对 \N{cold16-sig}\%，\Split{}处理对 \N{coldsplit-sig}\%。混合适配器凭记忆回答时，会把各领域的状态表弄混。提示词里有手册时，同样的\MixS{}适配器能处理对 \N{mix16-sig}\%。
+\paragraph{原因是冲突吗？}计划规定，如果第 4 项比较的区间下界大于 0，就在没有冲突的情况下重做拆分实验；补种子后达到了这个条件。这里所有领域共用一张状态表，其他不变（8 个种子，探索性）。在训练过的规则上、不给手册时，\Split{}为 \N{poldsplit}\%，\MixS{}为 \N{pold16}\%（\N{pold-split-16}\pp{} \N{pold-split-16-ci}）。有冲突时，同一差距是 \N{cold-split-16}\pp{} \N{cold-split-16-ci}，所以上一段中拆分的好处取决于冲突。此时\MixS{}凭记忆能处理对 \N{pold16-sig}\% 的状态。在没见过的规则上、给手册时，\Split{}（\N{pnewsplit}\%）仍低于\MixS{}（\N{pnew16}\%；\N{pnew-split-16}\pp{} \N{pnew-split-16-ci}）。与\MixL{}相比则分不出差别：训练过的规则为 \N{pold-split-48}\pp{} \N{pold-split-48-ci}，没见过的规则为 \N{pnew-split-48}\pp{} \N{pnew-split-48-ci}。
+\paragraph{一次失败的训练。}这组对照的 8 次\MixL{}训练中，有一次（种子 1004）发散：损失升到 5 以上，一道题也没做对。用同一个种子重新训练，得到完全相同的适配器，所以不是硬件故障。以上数字都包含它，因为计划要求报告所有种子。去掉它后，\Split{} $-$ \MixL{}在训练过的规则上为 \N{pold-split-48x}\pp{} \N{pold-split-48x-ci}，在没见过的规则上为 \N{pnew-split-48x}\pp{} \N{pnew-split-48x-ci}。两种算法都没有证实拆分有提升；在训练过的规则上，去掉这次训练反而对混合适配器有利。这次失败与“学习率对秩 48 过高”的解释相符，但我们没有检验。
+
+\section{实验三：其他大小、专家模型与多智能体混合}\label{sec:e3}
+这里的所有结果都是计划中的次要结果，未经校正。
+\paragraph{更小的模型。}在 Qwen3-4B 上用 5 个种子，实验一的顺序重现，差距更大（图~\ref{fig:e1} 右）：\Read{} $-$ \Prompt{}为 \N{f1}\pp{} \N{f1-ci}，\Read{} $-$ \PromptEx{}为 \N{f2}\pp{} \N{f2-ci}，\Mem{} $-$ \Read{}为 \N{f3}\pp{} \N{f3-ci}。训练后的 4B 模型达到 \N{f-read}\%，与训练后的 8B 模型（\N{read}\%）水平相同，尽管不训练时它远远落后（\N{f-prompt}\% 对 \N{u-prompt}\%）。
+\paragraph{独立的专家模型。}我们用\Read{}的数据对 Qwen3-1.7B 做全量微调，得到三个领域专家或一个混合模型（各 5 个种子）。试跑显示这个大小的模型做不了没见过的规则，所以这里考训练过的规则，包括没变和改了两种。混合模型为 \N{s-mix}\%；专家在领域正确时为 \N{s-exp}\%，由模型判断领域时为 \N{s-routed}\%（与混合模型相比 \N{s-routed-mix}\pp{} \N{s-routed-mix-ci}）。我们没有看到专家模型的优势，而且它需要三倍存储；不过区间较宽。
+\paragraph{多智能体混合。}参照 \citet{wang2024moa} 的思路，由另外两个领域的适配器各提一个方案，再由任务所属领域的适配器阅读两份方案并执行（3 个种子，冲突题）。成绩为 \N{m-moa}\%；单个适配器为 \N{m-single}\%；同一适配器采样三次、用不需要标准答案的检查挑一个，为 \N{m-best}\%。差异在噪声范围内（与单个适配器相比 \N{moa-single}\pp{} \N{moa-single-ci}），而每题总输入从 \N{m-single-in} 增加到 \N{moa-total} 个 Token。提方案的适配器自己只能做对其中 \N{moa-prop}\% 的任务，所以换成更强的提案者，结果可能不同。
+
+\section{讨论}\label{sec:disc}
+\paragraph{问题一。}在我们的设置下，值得放进权重的是\textbf{办事流程}：查记录、找条款、处理异常状态、计算、只在用户同意后写入。条款本身更适合留在手册里，改动时不必重新训练。看着手册训练，教的正是将来使用时的流程；不看手册训练，教的是记忆，对一条当时还不存在的规则没有用。
+\paragraph{问题二。}有手册时，在我们对没见过的规则做的每一项比较中，一个秩 16 的混合适配器都不比三个领域适配器差，而且不需要判断领域。只有互相冲突的规则必须靠记忆、又无法提供手册时，才值得考虑拆分。两个条件缺一不可：在我们的测试中，只要提供手册，或者消除冲突，这个好处就不见了。
+\paragraph{种子很重要。}换一个种子重新训练，同一种做法的成绩会在很大范围内变动：\Read{}为 \N{read-min}--\N{read-max}\%，\Var{}为 \N{var-min}--\N{var-max}\%，\MixL{}为 \N{mix48-min}--\N{mix48-max}\%。试跑时，单个种子显示\Var{}有 14\pp 的提升；用 8 个种子并统一学习率后，只剩 \N{c5-abs}\pp。这类只用一个种子的比较并不可靠。
+\paragraph{局限。}
+（i）任务是合成的中文任务，来源单一：由 AI 助手编写，作者确认过规则说明。规则简短而明确，需要的条款总在手册里。没有检验从长篇政策文档中检索，也没有检验难以言明的判断。教育类任务检查的是可验证的结果，不是教学质量。
+（ii）所有模型来自同一系列，规模较小，并且没有使用思考模式。更大的模型或推理模型也许不需要这种训练；在 \citet{pornpichitsuwan2026flow} 中，不训练的 27B 模型几乎追平了训练后的 9B 模型。
+（iii）相对于不训练的模型，部分提升来自学会这个环境的工具格式，我们无法把它与学会使用规则完全分开。\Mem{}与\Read{}的比较受此影响较小，因为两者都学了工具格式。
+（iv）最好的做法只完成 \N{var}\% 的任务，而且会写错内容。这些智能体都还不能在无人监督下使用。
+（v）只有 48 条规则，大约 10\pp 以下的差距往往分辨不出来。区间包含 0 并不说明两者相等。
+
+\section{结论}
+训练智能体去读手册，把规则留在手册里。在数据量相同的情况下，对训练中从没见过的规则，这种做法在两种模型大小上都胜过只给提示、提示加示例，以及背规则。只要有手册，或者各领域的规则不互相矛盾，我们就没有找到经证实的理由按领域拆分模型。
+
+\paragraph{数据、代码与模型。}任务生成器、数据、训练和评测代码以及逐题结果见 \url{https://github.com/xiongwilee/context-or-weights}。主模型（\Read，每个领域 300 条任务，种子 1001，在测试之前就已指定）见 \url{https://huggingface.co/xiongwilee/context-or-weights-qwen3-8b-lora}。
+\paragraph{AI 使用声明。}在作者的指导下，AI 助手（Claude）协助设计研究，编写了大部分代码和任务，运行实验，并起草了本文。
+
+\bibliographystyle{plainnat}\bibliography{refs}
+\clearpage\appendix
+\section{与原计划不同的地方}\label{app:dev}
+计划于 2026 年 12 月 24 日冻结（45 个文件，附 SHA-256 哈希），当时没有任何模型见过测试集。每次分析前都重新核对哈希。除另有说明外，以下改动都发生在冻结之前，并且只用了开发数据。
+\begin{enumerate}
+\item \textbf{更早的工作。}本项目此前在相关任务上做过训练探索，我们看过那些结果。这里没有使用任何早先的适配器、种子或成绩。题库的早期版本已被替换，因为其中的电商和教育任务面向的是工作人员，不是最终用户。
+\item \textbf{主要问题。}早期试跑（3 个种子，旧题库）之后，我们不再把随机规则作为主题，改以没见过的规则为主要考题。
+\item \textbf{工具说明。}第一次在开发任务上试探时，不训练的模型误读了工具列表，于是我们重写了共用的系统提示词，为每个工具配一个 JSON 示例。所有做法都用它。
+\item \textbf{\Read{}的学习率。}我们原定的规则是：除非另一个学习率更好且区间在 0 以上，否则沿用 $3\times10^{-5}$。对\Read{}，$10^{-5}$ 高 \N{lr-read-13-abs}\pp{} \N{lr-read-13-ci}，没有达到这条规则。我们仍然改用了它，因为三个种子都更好。
+\item \textbf{把\Var{}列为预定比较。}它是按一个门槛入选的（$3\times10^{-5}$、3 个种子时比\Read{}至少高 5\pp），而这个门槛是在已知其中一个种子的结果之后写下的。随后它又在 $10^{-5}$ 上训练了 3 次并采用该学习率，预测也从“为正”改为“测不出差别”。
+\item \textbf{冻结前的测试材料。}测试集由程序生成和检查，只输出数量。作者确认了 80 条电商和教育规则的说明，但截至本稿，尚无人工抽查任务的记录。
+\item \textbf{冻结之后。}第 4 项比较的补种子和无冲突对照，都遵循冻结计划中写明的条件。该对照中有一次训练发散；它保留在所有主要数字中，去掉它的结果只与主要数字并列给出。用于报告的分析脚本是冻结后写的，它们调用的统计函数在冻结之列。
+\end{enumerate}
+
+\section{学习率选择}\label{app:lr}
+\begin{table}[h]\centering\small\caption{不同学习率在开发集上的成绩。8B：开发用的新规则（30 条、90 题），3 个种子。1.7B：训练过的规则，没变和改了两种，2 个种子。粗体为选用的值。}
+\begin{tabular}{@{}lrrr@{}}\toprule & $10^{-5}$ & $3\times10^{-5}$ & $10^{-4}$\\\midrule
+\Mem，8B & \N{lr-mem-1} & \textbf{\N{lr-mem-3}} & \N{lr-mem-10}\\\Read，8B & \textbf{\N{lr-read-1}} & \N{lr-read-3} & \N{lr-read-10}\\\Var，8B & \textbf{\N{lr-var-1}} & \N{lr-var-3} & --\\\Read{}数据全量微调，1.7B & \textbf{\N{lr-full-1}} & \N{lr-full-3} & \N{lr-full-10}\\\bottomrule\end{tabular}\end{table}
+\noindent 没有试过低于 $10^{-5}$ 的学习率。4B 沿用 8B 的学习率，\MixL{}和\Split{}沿用\Mem{}的学习率。
+
+\section{分种子和分领域的结果}
+\begin{table}[h]\centering\footnotesize\caption{没见过的规则：分领域和分种子的成绩（种子编号从 1001 起）。}
+\begin{tabularx}{\linewidth}{@{}lrrrrX@{}}\toprule & 平均 & 电商 & 教育 & 编程 & 各种子\\\midrule
+\multicolumn{6}{@{}l}{实验一，8B}\\
+\Prompt & \N{u-prompt} & \N{u-prompt-shop} & \N{u-prompt-edu} & \N{u-prompt-code} & --\\
+\PromptEx & \N{u-ex} & \N{u-ex-shop} & \N{u-ex-edu} & \N{u-ex-code} & --\\
+\Mem & \N{mem} & \N{mem-shop} & \N{mem-edu} & \N{mem-code} & \N{mem-seeds}\\
+\Read & \N{read} & \N{read-shop} & \N{read-edu} & \N{read-code} & \N{read-seeds}\\
+\Var & \N{var} & \N{var-shop} & \N{var-edu} & \N{var-code} & \N{var-seeds}\\
+\Mem, 300 & \N{mem3} & \N{mem3-shop} & \N{mem3-edu} & \N{mem3-code} & \N{mem3-seeds}\\
+\Read, 300 & \N{read3} & \N{read3-shop} & \N{read3-edu} & \N{read3-code} & \N{read3-seeds}\\
+\multicolumn{6}{@{}l}{实验二，冲突题，8B}\\
+\MixS & \N{mix16} & \N{mix16-shop} & \N{mix16-edu} & \N{mix16-code} & \N{mix16-seeds}\\
+\MixL & \N{mix48} & \N{mix48-shop} & \N{mix48-edu} & \N{mix48-code} & \N{mix48-seeds}\\
+\Split & \N{split} & \N{split-shop} & \N{split-edu} & \N{split-code} & \N{split-seeds}\\
+\Routed & \N{routed} & \N{routed-shop} & \N{routed-edu} & \N{routed-code} & \N{routed-seeds}\\
+\multicolumn{6}{@{}l}{实验二，无冲突对照，8B（\MixS{} 即上面的\Mem{}）}\\
+\MixL & \N{pnew48} & \N{pnew48-shop} & \N{pnew48-edu} & \N{pnew48-code} & \N{pnew48-seeds}\\
+\Split & \N{pnewsplit} & \N{pnewsplit-shop} & \N{pnewsplit-edu} & \N{pnewsplit-code} & \N{pnewsplit-seeds}\\
+\multicolumn{6}{@{}l}{实验三，4B}\\
+\Prompt & \N{f-prompt} & \N{f-prompt-shop} & \N{f-prompt-edu} & \N{f-prompt-code} & --\\
+\PromptEx & \N{f-ex} & \N{f-ex-shop} & \N{f-ex-edu} & \N{f-ex-code} & --\\
+\Mem & \N{f-mem} & \N{f-mem-shop} & \N{f-mem-edu} & \N{f-mem-code} & \N{f-mem-seeds}\\
+\Read & \N{f-read} & \N{f-read-shop} & \N{f-read-edu} & \N{f-read-code} & \N{f-read-seeds}\\\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[h]\centering\small\caption{8B 的探索性比较，未校正。}
+\begin{tabular}{@{}lrl@{\hspace{2em}}lrl@{}}\toprule 比较 & 差距 & 95\% 区间 & 比较 & 差距 & 95\% 区间\\\midrule
+\Mem{} $-$ \Prompt & \N{mem-prompt} & \N{mem-prompt-ci} & \Split{} $-$ \MixS & \N{split-mix16} & \N{split-mix16-ci}\\
+\Mem{} $-$ \PromptEx & \N{mem-ex} & \N{mem-ex-ci} & \Routed{} $-$ \MixS & \N{routed-mix16} & \N{routed-mix16-ci}\\
+\Var{} $-$ \PromptEx & \N{var-ex} & \N{var-ex-ci} & \Routed{} $-$ \MixL & \N{routed-mix48} & \N{routed-mix48-ci}\\
+\Read{}, 300 $-$ 100 & \N{read3-read} & \N{read3-read-ci} & \MixL{} $-$ \MixS & \N{mix48-mix16} & \N{mix48-mix16-ci}\\
+\Mem{}, 300 $-$ 100 & \N{mem3-mem} & \N{mem3-mem-ci} & MoA $-$ 三选一 & \N{moa-best} & \N{moa-best-ci}\\
+\Mem{} $-$ \Read{}, 300 & \N{mem3-read3} & \N{mem3-read3-ci} & MoA $-$ \MixS & \N{moa-mix} & \N{moa-mix-ci}\\\bottomrule\end{tabular}\end{table}
+\paragraph{无冲突对照，训练过的规则，不给手册，各种子。}\MixS：\N{pold16-seeds}。\MixL：\N{pold48-seeds}。\Split：\N{poldsplit-seeds}。
+\paragraph{实验二的其他考题。}在实验一考题的冲突版上（192 题中有 90 题带异常状态，3 个种子），\MixS{}为 \N{cnew16}\%，\MixL{}为 \N{cnew48}\%，\Split{}为 \N{cnewsplit}\%，\Routed{}为 \N{cnewrouted}\%。另有 120 道跨领域题，一句话里要办两件事，所有做法都接近零（\N{ccross16}\%、\N{ccross48}\%、\N{ccrosssplit}\% 和 \N{ccrossrouted}\%），因此我们不从中得出结论。这类题上的领域判断正确率没有意义，因为两个领域中只标注了第二个。
+
+\section{题库与训练细节}
+\begin{itemize}
+\item \textbf{划分。}训练：每个领域、每种做法 1,000 条轨迹，各做法之间的事实和措辞一一配对；实际使用前 100 条或前 300 条。开发：72 道训练规则的基础题，各有 3 种情况；另有 30 条规则的 90 道题，这些规则既不在训练中，也不在测试中。测试：288 道训练规则的基础题，各有 3 种情况；48 条没见过的规则的 192 道题；同样这些规则的另外 192 道冲突题；每种设置 120 道跨领域题。
+\item \textbf{隔离。}训练和测试使用不重复的说法。数值事先分开，测试用的数值不会出现在训练规则里。
+\item \textbf{检查。}每条规则都另写了一套实现，与第一套随机比对 28,800 次，全部一致。所有参考解法都能通过评分。人为构造的错误结果、未查记录、未经同意的写入、过时答案和虚报，全部被判错。只按规则名称查旧答案的对照表，在改过的规则上得 0\%。
+\item \textbf{训练。}Adam，学习率恒定，LoRA 缩放系数 20，无 dropout，bf16 权重，完整轨迹最长 2,048 个 Token。每个领域 100 条时，\Read{}训练 150 步；\Mem{}因为有规则问答，训练 300 步。两者的目标 Token 数量相近（约 23,000 和 27,000）。
+\item \textbf{软件与硬件。}MLX 0.33.0 和 mlx-lm 0.32.2，运行在一台 48\,GB 内存的 Apple M5 Pro 上。8B 模型每个领域 100 条的一次训练约需半小时。
+\end{itemize}
+\end{document}

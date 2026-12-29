@@ -2,6 +2,8 @@
 
 Code, data and per-task results for the paper **"Context, Weights, or Both? How Fine-Tuned Tool Agents Handle Unseen Business Rules"** ([PDF](paper/main.pdf), working draft).
 
+**中文：** [通俗介绍](INTRODUCTION.zh.md) · [论文中文版 PDF](paper/main-zh.pdf)
+
 Should an agent's business rules stay in the prompt or be trained into the weights? And should a trained model be split by domain? We compare the options with LoRA on Qwen3-8B/4B, on rules that never appear in training, with the manual available at test time.
 
 | Qwen3-8B, 192 tasks on 48 unseen rule families | Tasks solved |
@@ -44,10 +46,10 @@ No GPU is needed.
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.lock
 tar -xJf results/runs.tar.xz
-cd paper && ../.venv/bin/python -B make_numbers.py && tectonic main.tex
+cd paper && ../.venv/bin/python -B make_numbers.py && tectonic main.tex && tectonic main-zh.tex
 ```
 
-The PDF build uses the macOS font Songti SC.
+The PDF build uses the macOS fonts Songti SC and Heiti SC.
 
 ## Train and evaluate
 
