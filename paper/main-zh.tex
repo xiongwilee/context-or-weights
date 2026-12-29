@@ -83,6 +83,7 @@
 \paragraph{看着手册训练，迁移最好。}在没见过的规则上，\Read{}达到 \N{read}\%，\Prompt{}为 \N{u-prompt}\%，\PromptEx{}为 \N{u-ex}\%（图~\ref{fig:e1}、表~\ref{tab:primary}）。两项提升在校正后都成立。示例对不训练的模型有帮助（\N{ex-prompt}\pp{} \N{ex-prompt-ci}），但补不上差距，尽管检索示例所用的任务数量是训练所用的三倍。
 \paragraph{背规则迁移较差。}\Mem{}比\Read{}低 \N{c3-abs}\pp，尽管两者考试时都有手册。它确实背会了规则：在训练过的规则上，不给任何手册，它的成绩是 \N{old-mem-same}\%，不训练的模型是 \N{old-u-none-same}\%。增加数据对新规则没有帮助（每个领域 100 条时 \N{mem}\%，300 条时 \N{mem3}\%），而在训练过的规则上，成绩从 \N{old-mem-same}\% 升到 \N{old-mem3-same}\%。两种做法的学习率不同，但在开发数据上，\Mem{}用两种学习率的成绩相近（\N{lr-mem-1}\% 和 \N{lr-mem-3}\%）。两者的训练行数也不同，因为\Mem{}多了规则问答，步数是两倍。
 \paragraph{随机改规则：没有证实有提升。}\Var{}比\Read{}高 \N{c5-abs}\pp，区间包含 0。因此在这个设置下，规则固定就足以获得大部分迁移；但不能排除最多约 10\pp 的提升。
+\paragraph{分领域看。}预定的比较把三个领域合在一起。按领域分开后（探索性，表~\ref{tab:dom}），所有差距的方向都相同，但证据强弱不一。在教育领域，\Read{}比\PromptEx{}高 \N{d-rx-edu-abs}\pp{} \N{d-rx-edu-ci}，比\Mem{}高 \N{d-rm-edu-abs}\pp{} \N{d-rm-edu-ci}。在电商领域，同样两项差距只有 \N{d-rx-shop-abs}\pp{} \N{d-rx-shop-ci} 和 \N{d-rm-shop-abs}\pp{} \N{d-rm-shop-ci}，单凭这一设置不能确定。电商在每个领域 300 条任务时差距更大（比\Mem{}高 \N{d-rm3-shop-abs}\pp{} \N{d-rm3-shop-ci}），在 Qwen3-4B 上也更大（比\PromptEx{}高 \N{d-fx-shop-abs}\pp{} \N{d-fx-shop-ci}）。
 \paragraph{训练改变了什么。}表~\ref{tab:why} 把每次失败归到第一个原因。不训练的模型常常根本没有查到记录，多数是调用了错误的工具（\Prompt{}的这类失败中，\N{u-prompt-misserr}\% 含有工具错误）；训练后这种情况几乎消失。对于查到了记录的任务，训练也提高了成功率。剩下的几乎都是结果错误：规则就在眼前，却用错了或算错了。有一个变化是往坏的方向走：未经同意的写入从 \N{u-prompt-unauth}\% 降到 \N{read-unauth}\%，但\textbf{用户同意后写错内容的比例上升了}，从 \N{u-prompt-wrong}\% 升到 \N{read-wrong}\%（\Read）和 \N{mem-wrong}\%（\Mem）。训练后的模型更常写入（\Read{}占任务的 \N{read-writes}\%，\Prompt{}占 \N{u-prompt-writes}\%），每次写入出错的可能性也略高（分别占写入的 \N{read-wrongper}\% 和 \N{mem-wrongper}\%，不训练时为 \N{u-prompt-wrongper}\%）。
 \begin{table}[t]\centering\small\caption{没见过的规则：失败的第一原因（占全部题目的百分比）、写错内容的比例和每题输入 Token 总数。异常状态处理错误和虚报已保存作为第一原因最多占 \N{why-u-prompt-signal}\%，未列出。}\label{tab:why}
 \begin{tabular}{@{}lrrrr@{\hspace{1em}}rr@{}}\toprule & 成功 & 没查到记录 & 未经同意写入 & 结果错误 & 写错内容 & 输入 Token\\\midrule
@@ -117,6 +118,7 @@
 \paragraph{有手册时，没有证实有好处。}8 个种子时，第 4 项比较的区间半宽为 \N{c4first-half}\pp（\N{c4first} \N{c4first-ci}），触发了计划中的补种子，增加到 12 个。最终差距为 \N{c4}\pp{} \N{c4-ci}。区间不含 0，但校正后的 $p$ 为 \N{c4-holm}，因此我们不认为它得到证实。我们也怀疑它是否说明拆分有好处。\MixL{}不稳定：\N{mix48-n} 个种子中有 \N{mix48-low} 个低于 20\%，异常状态只处理对 \N{mix48-sig}\%，而\MixS{}为 \N{mix16-sig}\%。学习率是在秩 16 上选定的，没有为秩 48 重新调整，所以这个对照可能偏弱。与更简单的\MixS{}（\N{mix16}\%）相比，\Split{}反而\textbf{低} \N{split-mix16-abs}\pp{} \N{split-mix16-ci}，\Routed{}低 \N{routed-mix16-abs}\pp{} \N{routed-mix16-ci}（探索性）。每个领域适配器只见过自己领域的 100 条任务和 24 条规则，这可能限制了迁移。
 \paragraph{没有手册时，拆分有用。}必须凭记忆回答训练过的规则时，\Split{}达到 \N{coldsplit}\%，\Routed{}达到 \N{coldrouted}\%，两个混合适配器分别为 \N{cold16}\% 和 \N{cold48}\%（\Routed{} $-$ \MixS：\N{cold-routed-16}\pp{} \N{cold-routed-16-ci}，探索性）。这很大程度上与异常状态的处理有关：\MixS{}处理对 \N{cold16-sig}\%，\Split{}处理对 \N{coldsplit-sig}\%。混合适配器凭记忆回答时，会把各领域的状态表弄混。提示词里有手册时，同样的\MixS{}适配器能处理对 \N{mix16-sig}\%。
 \paragraph{原因是冲突吗？}计划规定，如果第 4 项比较的区间下界大于 0，就在没有冲突的情况下重做拆分实验；补种子后达到了这个条件。这里所有领域共用一张状态表，其他不变（8 个种子，探索性）。在训练过的规则上、不给手册时，\Split{}为 \N{poldsplit}\%，\MixS{}为 \N{pold16}\%（\N{pold-split-16}\pp{} \N{pold-split-16-ci}）。有冲突时，同一差距是 \N{cold-split-16}\pp{} \N{cold-split-16-ci}，所以上一段中拆分的好处取决于冲突。此时\MixS{}凭记忆能处理对 \N{pold16-sig}\% 的状态。在没见过的规则上、给手册时，\Split{}（\N{pnewsplit}\%）仍低于\MixS{}（\N{pnew16}\%；\N{pnew-split-16}\pp{} \N{pnew-split-16-ci}）。与\MixL{}相比则分不出差别：训练过的规则为 \N{pold-split-48}\pp{} \N{pold-split-48-ci}，没见过的规则为 \N{pnew-split-48}\pp{} \N{pnew-split-48-ci}。
+各领域的情况相同（表~\ref{tab:dom}）：在没见过的规则上，\Split{}都不高于\MixS{}；在训练过的规则上，只有存在冲突时才领先。
 \paragraph{一次失败的训练。}这组对照的 8 次\MixL{}训练中，有一次（种子 1004）发散：损失升到 5 以上，一道题也没做对。用同一个种子重新训练，得到完全相同的适配器，所以不是硬件故障。以上数字都包含它，因为计划要求报告所有种子。去掉它后，\Split{} $-$ \MixL{}在训练过的规则上为 \N{pold-split-48x}\pp{} \N{pold-split-48x-ci}，在没见过的规则上为 \N{pnew-split-48x}\pp{} \N{pnew-split-48x-ci}。两种算法都没有证实拆分有提升；在训练过的规则上，去掉这次训练反而对混合适配器有利。这次失败与“学习率对秩 48 过高”的解释相符，但我们没有检验。
 
 \section{实验三：其他大小、专家模型与多智能体混合}\label{sec:e3}
@@ -134,7 +136,7 @@
 （ii）所有模型来自同一系列，规模较小，并且没有使用思考模式。更大的模型或推理模型也许不需要这种训练；在 \citet{pornpichitsuwan2026flow} 中，不训练的 27B 模型几乎追平了训练后的 9B 模型。
 （iii）相对于不训练的模型，部分提升来自学会这个环境的工具格式，我们无法把它与学会使用规则完全分开。\Mem{}与\Read{}的比较受此影响较小，因为两者都学了工具格式。
 （iv）最好的做法只完成 \N{var}\% 的任务，而且会写错内容。这些智能体都还不能在无人监督下使用。
-（v）只有 48 条规则，大约 10\pp 以下的差距往往分辨不出来。区间包含 0 并不说明两者相等。
+（v）只有 48 条规则，大约 10\pp 以下的差距往往分辨不出来。区间包含 0 并不说明两者相等。单个领域的结果只基于 16 条没见过的规则，证据更弱，电商尤其如此。
 
 \section{结论}
 训练智能体去读手册，把规则留在手册里。在数据量相同的情况下，对训练中从没见过的规则，这种做法在两种模型大小上都胜过只给提示、提示加示例，以及背规则。只要有手册，或者各领域的规则不互相矛盾，我们就没有找到经证实的理由按领域拆分模型。
@@ -195,6 +197,20 @@
 \Read{}, 300 $-$ 100 & \N{read3-read} & \N{read3-read-ci} & \MixL{} $-$ \MixS & \N{mix48-mix16} & \N{mix48-mix16-ci}\\
 \Mem{}, 300 $-$ 100 & \N{mem3-mem} & \N{mem3-mem-ci} & MoA $-$ 三选一 & \N{moa-best} & \N{moa-best-ci}\\
 \Mem{} $-$ \Read{}, 300 & \N{mem3-read3} & \N{mem3-read3-ci} & MoA $-$ \MixS & \N{moa-mix} & \N{moa-mix-ci}\\\bottomrule\end{tabular}\end{table}
+\begin{table}[h]\centering\footnotesize\caption{各领域内的主要比较，单位为百分点，附 95\% 区间（探索性，未校正；每个领域 16 条没见过的规则或 24 条训练过的规则）。}\label{tab:dom}
+\begin{tabular}{@{}llll@{}}\toprule 比较 & 电商 & 教育 & 编程\\\midrule
+\multicolumn{4}{@{}l}{没见过的规则，给手册}\\
+\Read{} $-$ \Prompt & \N{d-rp-shop} \N{d-rp-shop-ci} & \N{d-rp-edu} \N{d-rp-edu-ci} & \N{d-rp-code} \N{d-rp-code-ci}\\
+\Read{} $-$ \PromptEx & \N{d-rx-shop} \N{d-rx-shop-ci} & \N{d-rx-edu} \N{d-rx-edu-ci} & \N{d-rx-code} \N{d-rx-code-ci}\\
+\Read{} $-$ \Mem & \N{d-rm-shop} \N{d-rm-shop-ci} & \N{d-rm-edu} \N{d-rm-edu-ci} & \N{d-rm-code} \N{d-rm-code-ci}\\
+\Read{} $-$ \Mem，300 条 & \N{d-rm3-shop} \N{d-rm3-shop-ci} & \N{d-rm3-edu} \N{d-rm3-edu-ci} & \N{d-rm3-code} \N{d-rm3-code-ci}\\
+\Read{} $-$ \PromptEx，4B & \N{d-fx-shop} \N{d-fx-shop-ci} & \N{d-fx-edu} \N{d-fx-edu-ci} & \N{d-fx-code} \N{d-fx-code-ci}\\
+\Read{} $-$ \Mem，4B & \N{d-fm-shop} \N{d-fm-shop-ci} & \N{d-fm-edu} \N{d-fm-edu-ci} & \N{d-fm-code} \N{d-fm-code-ci}\\
+\Split{} $-$ \MixS，有冲突 & \N{d-sc-shop} \N{d-sc-shop-ci} & \N{d-sc-edu} \N{d-sc-edu-ci} & \N{d-sc-code} \N{d-sc-code-ci}\\
+\Split{} $-$ \MixS，无冲突 & \N{d-sn-shop} \N{d-sn-shop-ci} & \N{d-sn-edu} \N{d-sn-edu-ci} & \N{d-sn-code} \N{d-sn-code-ci}\\
+\multicolumn{4}{@{}l}{训练过的规则，不给手册}\\
+\Split{} $-$ \MixS，有冲突 & \N{d-oc-shop} \N{d-oc-shop-ci} & \N{d-oc-edu} \N{d-oc-edu-ci} & \N{d-oc-code} \N{d-oc-code-ci}\\
+\Split{} $-$ \MixS，无冲突 & \N{d-on-shop} \N{d-on-shop-ci} & \N{d-on-edu} \N{d-on-edu-ci} & \N{d-on-code} \N{d-on-code-ci}\\\bottomrule\end{tabular}\end{table}
 \paragraph{无冲突对照，训练过的规则，不给手册，各种子。}\MixS：\N{pold16-seeds}。\MixL：\N{pold48-seeds}。\Split：\N{poldsplit-seeds}。
 \paragraph{实验二的其他考题。}在实验一考题的冲突版上（192 题中有 90 题带异常状态，3 个种子），\MixS{}为 \N{cnew16}\%，\MixL{}为 \N{cnew48}\%，\Split{}为 \N{cnewsplit}\%，\Routed{}为 \N{cnewrouted}\%。另有 120 道跨领域题，一句话里要办两件事，所有做法都接近零（\N{ccross16}\%、\N{ccross48}\%、\N{ccrosssplit}\% 和 \N{ccrossrouted}\%），因此我们不从中得出结论。这类题上的领域判断正确率没有意义，因为两个领域中只标注了第二个。
 

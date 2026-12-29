@@ -14,7 +14,7 @@ Should an agent's business rules stay in the prompt or be trained into the weigh
 | Trained with the manual in view (8 seeds) | 49.3% |
 | Same, rules varied randomly in training (8 seeds) | 53.7% |
 
-The last step (49.3 → 53.7) is not statistically confirmed, and neither is a benefit from splitting by domain when a manual is available. Splitting helped only when conflicting rules had to be recalled from memory; without conflict that gain disappeared. All tasks are synthetic and in Chinese.
+The last step (49.3 → 53.7) is not statistically confirmed, and neither is a benefit from splitting by domain when a manual is available. Splitting helped only when conflicting rules had to be recalled from memory; without conflict that gain disappeared. By domain, the evidence is stronger for education than for shopping (exploratory; see the paper). All tasks are synthetic and in Chinese.
 
 ## Status
 

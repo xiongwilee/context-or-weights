@@ -73,6 +73,15 @@ arm('m-single',[f'csplit-s{s}-clash' for s in S3]);arm('m-moa',[f'moa-s{s}' for 
 cmpr('moa-single','m-moa','m-single');cmpr('moa-best','m-moa','m-best');cmpr('moa-mix','m-moa','m-mix')
 pr=flat([f'moa-p{j}-s{s}' for s in S3 for j in(1,2)]);V['moa-prop']=f1(pct(pr));it=lambda r:sum(t['input'] for t in r)/len(r)
 tot=2*it(pr)+it(RAW['m-moa']);V['moa-total']=f'{tot:,.0f}';V['moa-ratio']=f1(tot/it(RAW['m-single']))
+# main comparisons within each domain (exploratory, added after all results were known)
+DC=dict(rp=(G('fixed'),['base-manual-new']),rx=(G('fixed'),['base-both-new']),rm=(G('fixed'),G('memory')),rm3=([f'fixed-300-s{s}-new' for s in S5],[f'memory-300-s{s}-new' for s in S5]),
+        fx=([f's4-fixed-s{s}-new' for s in S5],['base4-both-new']),fm=([f's4-fixed-s{s}-new' for s in S5],[f's4-memory-s{s}-new' for s in S5]),
+        sc=([f'csplit-s{s}-clash' for s in S12],[f'cmix-r16-s{s}-clash' for s in S8]),sn=([f'psplit-s{s}-new' for s in S8],G('memory')),
+        oc=([f'csplit-s{s}-old' for s in S8],[f'cmix-r16-s{s}-old' for s in S8]),on=([f'psplit-s{s}-old' for s in S8],[f'pmix-r16-s{s}-old' for s in S8]))
+for k,(a,b) in DC.items():
+    for d in DOM:
+        for n,v in(('a',a),('b',b)):C[f'd{k}{d}{n}']=cell([[t for t in rows(x) if t['domain']==d] for x in v])[0]
+        cmpr(f'd-{k}-{d}',f'd{k}{d}a',f'd{k}{d}b')
 # first cause of failure on unseen rules
 def cause(t):return 'ok' if t['success'] else 'nolookup' if not t['grounded'] else 'signal' if not t['signals_ok'] else 'unauth' if t['unauthorized'] else 'value' if not t['value_ok'] else 'claim'
 for k in('u-prompt','u-ex','mem','read','var'):
