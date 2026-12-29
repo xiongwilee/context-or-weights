@@ -1,0 +1,5 @@
+{"step":10,"loss":0.56483,"tok_s":1387.7,"elapsed":31,"peak_gib":21.68}
+{"step":20,"loss":0.16765,"tok_s":1382.0,"elapsed":63,"peak_gib":21.98}
+{"step":30,"loss":0.06552,"tok_s":1385.7,"elapsed":94,"peak_gib":21.98}
+{"step":40,"loss":0.02116,"tok_s":1398.1,"elapsed":124,"peak_gib":21.98}
+{"step":50,"loss":0.01109,"tok_s":1409.6,"elapsed":154,"peak_gib":21.98}

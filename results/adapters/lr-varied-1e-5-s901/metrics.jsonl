@@ -1,0 +1,15 @@
+{"step":10,"loss":0.37853,"tok_s":331.8,"elapsed":131,"peak_gib":28.43}
+{"step":20,"loss":0.13248,"tok_s":335.6,"elapsed":261,"peak_gib":29.35}
+{"step":30,"loss":0.13511,"tok_s":337.8,"elapsed":388,"peak_gib":29.35}
+{"step":40,"loss":0.06522,"tok_s":337.9,"elapsed":517,"peak_gib":29.35}
+{"step":50,"loss":0.06897,"tok_s":338.4,"elapsed":642,"peak_gib":29.35}
+{"step":60,"loss":0.04587,"tok_s":338.6,"elapsed":771,"peak_gib":30.4}
+{"step":70,"loss":0.03662,"tok_s":338.9,"elapsed":903,"peak_gib":30.4}
+{"step":80,"loss":0.02016,"tok_s":339.5,"elapsed":1031,"peak_gib":30.4}
+{"step":90,"loss":0.01213,"tok_s":339.6,"elapsed":1157,"peak_gib":30.4}
+{"step":100,"loss":0.01202,"tok_s":338.8,"elapsed":1292,"peak_gib":30.4}
+{"step":110,"loss":0.00601,"tok_s":339.4,"elapsed":1420,"peak_gib":31.06}
+{"step":120,"loss":0.00091,"tok_s":339.9,"elapsed":1541,"peak_gib":31.06}
+{"step":130,"loss":0.0038,"tok_s":340.4,"elapsed":1665,"peak_gib":31.06}
+{"step":140,"loss":0.01438,"tok_s":340.1,"elapsed":1795,"peak_gib":31.06}
+{"step":150,"loss":0.00574,"tok_s":340.0,"elapsed":1928,"peak_gib":31.06}

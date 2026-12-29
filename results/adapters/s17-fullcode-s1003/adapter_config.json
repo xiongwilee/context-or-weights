@@ -1,0 +1,1 @@
+{"fine_tune_type": "full", "num_layers": 28, "lora_parameters": {"rank": 16, "scale": 20.0, "dropout": 0.0}, "model": "Qwen3-1.7B"}

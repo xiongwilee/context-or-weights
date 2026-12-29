@@ -1,0 +1,32 @@
+{
+ "name": "lr-fixed-1e-5-s901",
+ "arm": "fixed",
+ "n": 100,
+ "seed": 901,
+ "lr": 1e-05,
+ "rank": 16,
+ "epochs": 2,
+ "steps": 0,
+ "domains": "",
+ "base": "8b",
+ "full": false,
+ "init": "",
+ "ckpt": 250,
+ "batch": 4,
+ "rows": 300,
+ "tokens": 327622,
+ "target_tokens": 23429,
+ "max_len": 1429,
+ "steps_total": 150,
+ "trainable": 43646976,
+ "data": {
+  "fixed.jsonl": "947745f845feaf2ee4048719cb894bd871c982f28eacba832e150b6d3d62be6f"
+ },
+ "code": {
+  "common.py": "b77506e8918ac1e3b6b6de35be0b691b795d3fde8d52d97e4f94db35494eb2c8",
+  "train.py": "7d12bbee7d1234a3770bf85b3259a8ee53a4c52860d61958844ea5dc02bff2c1",
+  "arms.py": "3acf06f762c7fa8d8b956ce0d55068e8f1bdad8ec2a24b28310bbe1870382cf7",
+  "env.py": "b60f77420ace8f9d44dae43c414119d76553498f896f3fcc68984c15bd32e63c",
+  "rules.py": "8c865884956d9ccb890cef5079e0465b64e52559b6667f618c2d8ba7b58c276a"
+ }
+}

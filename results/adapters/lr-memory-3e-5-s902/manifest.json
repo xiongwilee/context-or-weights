@@ -1,0 +1,33 @@
+{
+ "name": "lr-memory-3e-5-s902",
+ "arm": "memory",
+ "n": 100,
+ "seed": 902,
+ "lr": 3e-05,
+ "rank": 16,
+ "epochs": 2,
+ "steps": 0,
+ "domains": "",
+ "base": "8b",
+ "full": false,
+ "init": "",
+ "ckpt": 250,
+ "batch": 4,
+ "rows": 600,
+ "tokens": 287222,
+ "target_tokens": 27392,
+ "max_len": 1183,
+ "steps_total": 300,
+ "trainable": 43646976,
+ "data": {
+  "memory.jsonl": "56f981f8dcf40f474f6281c47142cbf617f557ceed1d50f802b67edc1fa73713",
+  "rule_qa_plain.jsonl": "0f55c224c93a42d5fc3527e6005b62efbea67e980e9d2bd7c3de6657692cce89"
+ },
+ "code": {
+  "common.py": "b77506e8918ac1e3b6b6de35be0b691b795d3fde8d52d97e4f94db35494eb2c8",
+  "train.py": "7d12bbee7d1234a3770bf85b3259a8ee53a4c52860d61958844ea5dc02bff2c1",
+  "arms.py": "3acf06f762c7fa8d8b956ce0d55068e8f1bdad8ec2a24b28310bbe1870382cf7",
+  "env.py": "b60f77420ace8f9d44dae43c414119d76553498f896f3fcc68984c15bd32e63c",
+  "rules.py": "8c865884956d9ccb890cef5079e0465b64e52559b6667f618c2d8ba7b58c276a"
+ }
+}

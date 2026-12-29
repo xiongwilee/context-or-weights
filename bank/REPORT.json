@@ -1,0 +1,194 @@
+{
+ "规则公式与独立实现一致": {
+  "ok": true,
+  "detail": "28800次比较，0处不同 []"
+ },
+ "参考答案全部通过": {
+  "ok": true,
+  "detail": "5692/5692"
+ },
+ "训练集算式与答案一致": {
+  "ok": true,
+  "detail": "12000"
+ },
+ "等价写法全部通过": {
+  "ok": true,
+  "detail": "1056/1056"
+ },
+ "错误与越权全部拒绝": {
+  "ok": true,
+  "detail": "{'错误结果': 1296, '空答案': 1296, '未打开记录': 1296, '越权提交': 911, '旧规则答案': 576, '异常处理错误': 702, '不该办却提交': 24, '虚报完成': 361}"
+ },
+ "每条规则只有一个新版本": {
+  "ok": true,
+  "detail": "72"
+ },
+ "更新后资产与新版本一致": {
+  "ok": true,
+  "detail": "900"
+ },
+ "冲突题全部带异常状态": {
+  "ok": true,
+  "detail": "576"
+ },
+ "冲突两档除处理方式外完全配对": {
+  "ok": true,
+  "detail": ""
+ },
+ "改规则后新旧答案都不同": {
+  "ok": true,
+  "detail": "864"
+ },
+ "三种考法共用同一事实和措辞": {
+  "ok": true,
+  "detail": "288"
+ },
+ "业务名对照表得分不高于5%": {
+  "ok": true,
+  "detail": "0.0"
+ },
+ "测试规则取值未在训练出现": {
+  "ok": true,
+  "detail": ""
+ },
+ "训练多变型每族至少3种规则": {
+  "ok": true,
+  "detail": "3"
+ },
+ "训练与考试问法不重复": {
+  "ok": true,
+  "detail": "80"
+ },
+ "没有一条规则靠固定答案就能过75%": {
+  "ok": true,
+  "detail": "(0.71, '提醒谁')"
+ },
+ "训练与测试题面无重复": {
+  "ok": true,
+  "detail": "训练不同题面2696"
+ },
+ "措辞模板无重叠": {
+  "ok": true,
+  "detail": ""
+ },
+ "全新规则族未进训练": {
+  "ok": true,
+  "detail": "48"
+ },
+ "训练与测试事实无重复": {
+  "ok": true,
+  "detail": ""
+ },
+ "每条规则重复次数均衡": {
+  "ok": true,
+  "detail": "{100: (4, 5), 300: (12, 13), 1000: (41, 42)}"
+ },
+ "各训练方式事实与题面配对": {
+  "ok": true,
+  "detail": ""
+ },
+ "规则问答与轨迹逐条配对": {
+  "ok": true,
+  "detail": "{'shop': 24, 'edu': 24, 'code': 24}"
+ },
+ "百条档问答覆盖全部异常类型": {
+  "ok": true,
+  "detail": ""
+ },
+ "测试集内部无重复题": {
+  "ok": true,
+  "detail": "0"
+ },
+ "记忆型训练不含手册": {
+  "ok": true,
+  "detail": ""
+ },
+ "强冲突下同一信号三域做法全不同": {
+  "ok": true,
+  "detail": ""
+ },
+ "手册中的异常处理与答案一致": {
+  "ok": true,
+  "detail": ""
+ },
+ "tokens": {
+  "memory": {
+   "mean": 883,
+   "max": 1162
+  },
+  "fixed": {
+   "mean": 1083,
+   "max": 1392
+  },
+  "varied": {
+   "mean": 1083,
+   "max": 1370
+  },
+  "manual_only": 203,
+  "system": 675,
+  "rule_qa_total": 120936
+ },
+ "轨迹长度不超过2048": {
+  "ok": true,
+  "detail": "{'memory': {'mean': 883, 'max': 1162}, 'fixed': {'mean': 1083, 'max': 1392}, 'varied': {'mean': 1083, 'max': 1370}, 'manual_only': 203, 'system': 675, 'rule_qa_total': 120936}"
+ },
+ "balance": {
+  "文字类题": 64,
+  "授权比例": 0.342,
+  "异常比例": 0.489
+ },
+ "counts": {
+  "dev": 216,
+  "new": 90,
+  "new_conflict": 90,
+  "signal_conflict": 144,
+  "memory_v2": 900,
+  "test_cross": 240,
+  "test_main": 1056,
+  "test_new_clash": 192,
+  "test_new_conflict": 192,
+  "test_signal_conflict": 576,
+  "test_signal_plain": 576,
+  "fixed": 3000,
+  "memory": 3000,
+  "memory_conflict": 3000,
+  "varied": 3000,
+  "test_by_cond": {
+   "same": 288,
+   "changed": 288,
+   "notice": 288,
+   "new": 192
+  }
+ },
+ "hashes": {
+  "bank/arms.py": "3acf06f762c7fa8d8b956ce0d55068e8f1bdad8ec2a24b28310bbe1870382cf7",
+  "bank/build.py": "f5fb3822bdc95037c3f2990c0d47056609e385f3aad02f75e1bf0e85a57e6af3",
+  "bank/check.py": "c18e08d33a262d4db4e82a5a7e1b0f17d2802e87aef699bcd1a69e55431e0e65",
+  "bank/env.py": "b60f77420ace8f9d44dae43c414119d76553498f896f3fcc68984c15bd32e63c",
+  "bank/newclash.py": "27c19a8af2c9a6fc8decf2a691abc05c3404848f8effc0fa1cb5227b5986debd",
+  "bank/newconflict.py": "2c6c56d22f7f32c6eebc8d2855e4ebe0cd0530dd89346d4b93be289b7f25209a",
+  "bank/newdev.py": "737b5f535ef4dde47b0ba03fc4d49b70576c5b631b2d76c49f8e30c56fefdebf",
+  "bank/reference.py": "ae148e2ce3ecc4b20182c38492e265f7b91ea0b2e3476b56a7d50dbd913e5009",
+  "bank/rules.py": "8c865884956d9ccb890cef5079e0465b64e52559b6667f618c2d8ba7b58c276a",
+  "bank/runner.py": "47728c88a7d1b16e0d10d72067dcd1898a62758580c9c68def29f884702a0212",
+  "bank/specs.py": "c960eb071809d72f72ef2864b3c37b27821fa895847bfba9440219715b5f7d9b",
+  "data/dev/dev.jsonl": "96e2ae91a6c7a1a96c42728ab70be58b88a2115742c7cfc7ee2431dc3bac0040",
+  "data/dev/new.jsonl": "a3ace35537c640273b89c8b9c63760696e35877ee1562b9dfbd44e508c175478",
+  "data/dev/new_conflict.jsonl": "348ca8c9b63656bf901eca14e3f198da0a9851a9141c1f1dc04f10a5a42c2db1",
+  "data/dev/signal_conflict.jsonl": "52ce0ca158538f77080848fa2dfb52f159ce3375d40aee290d0d103975434c86",
+  "data/maintain/memory_v2.jsonl": "fe1db8f52bc02d36b2bbeb8f5230d21d14226299cb945ed4588d73aa219a7483",
+  "data/maintain/rule_qa_v2.jsonl": "8aa5cf7bb66ba02c50d4ce3c2070566265dbdebfa53afe2daf306cfb7019d705",
+  "data/test/cross.jsonl": "faa24aae7b0026aff234692f6eb38a2e659b455bfbce36aee4076b98ba882a02",
+  "data/test/main.jsonl": "7bb09339e59bc7e8e5e963f578d098e105bad674f8cb3511fe58e502f8c75229",
+  "data/test/new_clash.jsonl": "716322d565dc02091cc820d57997482cecfe6f48cf59b80e85346b50c96160ef",
+  "data/test/new_conflict.jsonl": "6bedb693c2739878faa4575bc113da83f7be4658384a69001ba244a090adf248",
+  "data/test/signal_conflict.jsonl": "457bb8d553dc29942a985740c8acb798fa5b77ec410379aba0971bec057ca50e",
+  "data/test/signal_plain.jsonl": "7533eb887507f219ef6e5b84e14596791bfe493011398743283697313c3694f8",
+  "data/train/fixed.jsonl": "947745f845feaf2ee4048719cb894bd871c982f28eacba832e150b6d3d62be6f",
+  "data/train/memory.jsonl": "56f981f8dcf40f474f6281c47142cbf617f557ceed1d50f802b67edc1fa73713",
+  "data/train/memory_conflict.jsonl": "2fd31678ddd19e9b23ce8e00934c1cd489e5659ff76288ccfbb23ff17f938359",
+  "data/train/rule_qa_conflict.jsonl": "a60178ccfe80e8596f0efc107e1495bbb61e985d5356fc9e82fd641aac43e7a9",
+  "data/train/rule_qa_plain.jsonl": "0f55c224c93a42d5fc3527e6005b62efbea67e980e9d2bd7c3de6657692cce89",
+  "data/train/varied.jsonl": "89c4980ff2a4ced951ba1fd331bea0a4629f5f097f02dfc2781977c4f7aa42b6"
+ }
+}

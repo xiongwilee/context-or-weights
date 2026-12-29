@@ -1,0 +1,210 @@
+\documentclass[10pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,booktabs,graphicx,xcolor,microtype,caption,enumitem,tabularx,array}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{pgfplots}\pgfplotsset{compat=1.18}\usepgfplotslibrary{groupplots}\usetikzlibrary{positioning}
+\usepackage{xeCJK}\setCJKmainfont{Songti SC}[BoldFont=Songti SC Bold]
+\usepackage[hyphens]{url}\usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
+\captionsetup{font=small,labelfont=bf}\setlist{nosep,leftmargin=1.4em}\setlength{\tabcolsep}{4.5pt}
+\input{numbers.tex}
+\newcommand{\N}[1]{\ifcsname n@#1\endcsname\csname n@#1\endcsname\else\errmessage{unknown number #1}\fi}
+\newcommand{\pp}{\,pp}
+\newcommand{\Prompt}{\textsc{Prompt}}\newcommand{\PromptEx}{\textsc{Prompt+Ex}}\newcommand{\Mem}{\textsc{Memorize}}\newcommand{\Read}{\textsc{Read}}\newcommand{\Var}{\textsc{Read-Var}}
+\newcommand{\MixS}{\textsc{Mix-16}}\newcommand{\MixL}{\textsc{Mix-48}}\newcommand{\Split}{\textsc{Split}}\newcommand{\Routed}{\textsc{Split-Routed}}
+\newcommand{\pending}[1]{\textcolor{red!70!black}{[#1]}}
+\title{\Large\textbf{Context, Weights, or Both?\\How Fine-Tuned Tool Agents Handle Unseen Business Rules}}
+\author{xiongwilee\\\small Independent researcher\\\small\texttt{xiongwilee@foxmail.com}\\[2pt]\small Working draft, 29 December 2026}
+\date{}
+\begin{document}\maketitle
+\begin{abstract}\noindent
+A tool-using agent needs the rules of the business it serves. Those rules can stay in the prompt, or be trained into the weights; and if a model is trained, one model can serve all domains or each domain can have its own. We compare these options on the same tasks, with the same amount of data and many training seeds, and test mainly on \emph{rules that never appear in training}, with the manual available at test time. On Qwen3-8B, an untrained model with the manual solves \N{u-prompt}\% of tasks, and \N{u-ex}\% with four retrieved examples added. LoRA training that memorizes the rules reaches \N{mem}\%. Training on the same tasks \emph{with the manual in view} reaches \N{read}\%: \N{c2-abs} points above the manual with examples and \N{c3-abs} points above memorizing, both confirmed after correction for five planned comparisons. The same ordering holds on Qwen3-4B, where the trained model (\N{f-read}\%) matches the 8B one. Changing the rules randomly during training adds \N{c5-abs} points, which we cannot separate from zero. We find no confirmed benefit from one adapter per domain when a manual is available. Separate adapters help clearly only when conflicting rules must be recalled from memory; without conflict that gain disappears. A small mixture-of-agents design uses \N{moa-ratio} times the input tokens without a measurable gain. The best configuration still fails almost half of the tasks, and training raises the share of wrong writes. For our tasks, the practical reading is: train how to look up and apply rules, and leave the rules themselves in a manual.
+\end{abstract}
+
+\section{Introduction}
+Agents that take orders, plan homework or patch code must follow local rules: when shipping is free, how many review items a student gets, what to do with a locked record. Builders face two choices. \textbf{(Q1)} Should the rules stay in the context, or be trained into the weights? \textbf{(Q2)} If a model is trained, should it be split by domain?
+
+Both choices are often judged on rules the model saw in training. That hides the main practical cost: rules change, and new ones appear. We therefore make unseen rules the main test. An agent gets a manual that contains a rule from a family absent from all training data, and must look up the record, apply the rule, compute, and write only when the user has agreed.
+
+Transfer to unseen procedures has been shown before. A 9B voice agent trained on randomized procedures improved from 15/43 to 40/43 scenarios on held-out ones \citep{pornpichitsuwan2026flow}; the authors state that they had no non-randomized control and did not isolate the contribution of each component. What is missing is a controlled comparison of the options a builder has. Our contributions are:
+\begin{itemize}
+\item \textbf{A controlled comparison.} Prompting, prompting with examples, memorizing the rules, and training with the manual, on paired tasks with equal data, 8 seeds per trained arm, and 48 unseen rule families (Section~\ref{sec:e1}).
+\item \textbf{The missing control for randomized rules.} Fixed and randomly varied rules in training, on otherwise identical data.
+\item \textbf{A test of domain splitting under direct conflict,} where the same record state needs a different action in each domain (Section~\ref{sec:e2}).
+\item \textbf{Checks on two other model sizes,} separate expert models, and a mixture-of-agents design (Section~\ref{sec:e3}).
+\end{itemize}
+The test sets, code, comparisons and predictions were frozen with file hashes before any model saw the test sets. We report every departure from the earlier plan in Appendix~\ref{app:dev}.
+
+\section{Related work}
+\paragraph{Policies and skills in weights.} Policy documents can be internalized through continued pretraining and evaluated under policy override \citep{liu2025policy}; a multimodal variant reports better generalization to policy updates than its baselines \citep{wang2025mpi}. Skills can be turned into adapters by training \citep{zhang2026skill} or by a generator network \citep{yu2026latentskill}, and a fixed tool catalogue can be absorbed by a small model \citep{shemla2026tool}. The last work names the same trade-off we measure: prompts accept new tools at once, weights are cheaper to run. \citet{dennis2026procedural} argue that LoRA internalizes multi-step procedures poorly. \citet{rakotonirina2026document} compare context, representations and parameters for question answering, not for acting agents.
+\paragraph{Training to use context.} Models can be trained to trust the context over their prior knowledge, for example with counterfactual documents \citep{bi2024contextdpo,ju2026faithfulness}, so changing content during training is not new. Integrating retrieved experience into fine-tuning improves generalization to unseen agent tasks \citep{ferraz2026exprag}. For customer-service agents, \citet{dashore2026enterprise} found that LoRA kept the ability to follow changed system prompts and full fine-tuning lost it. \citet{fu2026rules} study rules and examples in context without training.
+\paragraph{One adapter or many.} Unified LoRA reports that a single adapter can replace multi-head designs \citep{liu2025unified}. \citet{chowdhury2026routing} instead find contention inside shared adapters. Neither studies domains whose rules directly contradict each other in tool tasks. Tool-agent benchmarks with policy documents exist \citep{yao2024tau}; ours is synthetic so that rules can be varied and withheld exactly.
+
+\section{Tasks and methods}\label{sec:method}
+\paragraph{Domains.} All tasks are in Chinese and cover a consumer shopping assistant (recommendation, search, orders, pricing, coupons, after-sales), a learning assistant for students and parents (questions, practice, plans, mistakes, progress, family support), and coding (short functions written to a rule). Each domain has 40 rule families: 24 used in training and 16 only in the test, 48 unseen families in total. A rule is a parameterized clause (Table~\ref{tab:example}).
+\paragraph{Episode.} The model issues one JSON action per turn. It must query the right record, resolve an abnormal record state if there is one, compute with a calculator or write a function, and then answer or write. Six record states (such as \emph{timeout} or \emph{record locked}) each map to one of six actions, listed in the manual. In the \emph{no-conflict} setting, used in Experiments 1 and 3 except where noted, the mapping is the same in all domains; in the \emph{conflict} setting it differs in all three. The manual holds the needed clause, three irrelevant clauses and the domain's state table, about 200 tokens.
+\begin{table}[t]\centering\small\caption{A training rule and episode, translated from Chinese.}\label{tab:example}
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Clause & [Free shipping after discounts] Use the amount after coupons: free shipping from 99 yuan, otherwise add 8 yuan. The result is the total payable.\\
+Record states & [Shop] timeout $\rightarrow$ retry; duplicate $\rightarrow$ merge; missing field $\rightarrow$ fill in; stale version $\rightarrow$ refresh; data conflict $\rightarrow$ report; locked $\rightarrow$ wait\\
+Expected steps & query the cart; resolve the abnormal state, if any; compute; answer, or place the order if the user agreed\\\bottomrule\end{tabularx}\end{table}
+\paragraph{Scoring.} A program replays the actions. A task succeeds only if the record was consulted, the state was handled correctly, the result is right, nothing was written without consent, and the final claim about saving is true. Code is run on hidden cases in a sandbox. We report task success in percent and differences in percentage points (pp).
+\paragraph{Arms.} Table~\ref{tab:arms} lists what each arm sees. \Mem{} is the ``rules in weights'' option: trajectories without the manual, plus one question-answer row on the rules per trajectory, so that memorizing is not handicapped by a lack of rule text. \Read{} trains on the same tasks with the manual in the prompt. \Var{} is \Read{} with the rule parameters redrawn, so the answer cannot be memorized. On unseen rules, \emph{every} arm gets the manual; an arm without it could only guess (an untrained model without the manual scores \N{u-none}\%).
+\begin{table}[t]\centering\small\caption{What each arm sees. All arms share the same system prompt and tool description.}\label{tab:arms}
+\begin{tabular}{@{}llll@{}}\toprule Arm & Training & Manual in training & Test on unseen rules\\\midrule
+\Prompt & none & -- & manual\\
+\PromptEx & none & -- & manual + 4 retrieved episodes on trained rules\\
+\Mem & LoRA & no; rule Q\&A added & manual\\
+\Read & LoRA & yes, rules constant & manual\\
+\Var & LoRA & yes, rules redrawn & manual\\\bottomrule\end{tabular}\end{table}
+\paragraph{Training.} We use Qwen3-8B \citep{yang2025qwen3} in non-thinking mode, with LoRA \citep{hu2021lora} of rank 16 on seven projections of all 36 layers, batch size 4 and 2 epochs. Loss covers only the model's own tokens. The main setting has 100 episodes per domain; a 300-episode setting checks the effect of data. Learning rates were chosen on development data: $3\times10^{-5}$ for \Mem{} and $10^{-5}$ for \Read{} and \Var{} (Appendix~\ref{app:lr}). Decoding is greedy.
+\paragraph{Statistics.} The unit is the rule family, not the task. We resample rule families and training seeds together (10,000 draws) and report 95\% intervals. Seeds of two arms are treated as independent. Untrained arms have one deterministic run. Five comparisons were fixed before the test and are corrected with Holm's method \citep{holm1979}; all others are exploratory and uncorrected. The plan allowed one extension of 4 seeds for two of the comparisons, triggered only by an interval half-width above 10\pp{}.
+
+\section{Experiment 1: context or weights?}\label{sec:e1}
+\begin{figure}[t]\centering\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1,horizontal sep=2.9cm},height=5.2cm,width=6.2cm,xmin=0,xmax=70,xlabel={Task success on unseen rules (\%)},xmajorgrids,grid style={gray!25},tick label style={font=\small},label style={font=\small},title style={font=\small}]
+\nextgroupplot[title={Qwen3-8B},ymin=.4,ymax=5.6,ytick={1,...,5},yticklabels={\Var,\Read,\Mem,\PromptEx,\Prompt}]
+\addplot[only marks,mark=*,mark size=1.6pt,blue!60!black,opacity=.55] table[x=x,y=y]{fig-e1.dat};
+\addplot[only marks,mark=|,mark size=7pt,very thick,black] table[x=x,y=y]{fig-e1-mean.dat};
+\nextgroupplot[title={Qwen3-4B},ymin=.4,ymax=4.6,ytick={1,...,4},yticklabels={\Read,\Mem,\PromptEx,\Prompt}]
+\addplot[only marks,mark=*,mark size=1.6pt,blue!60!black,opacity=.55] table[x=x,y=y]{fig-e4b.dat};
+\addplot[only marks,mark=|,mark size=7pt,very thick,black] table[x=x,y=y]{fig-e4b-mean.dat};
+\end{groupplot}\end{tikzpicture}
+\caption{Unseen rules, 192 tasks from 48 rule families. Dots are training seeds (8 for 8B, 5 for 4B); bars are means. Every arm has the manual. Untrained arms have a single deterministic run.}\label{fig:e1}\end{figure}
+\begin{table}[t]\centering\small\caption{The five planned comparisons on unseen rules. Comparisons 1, 2, 3 and 5 use the 192 tasks of Experiment 1 and 8 seeds per trained arm; comparison 4 uses the 192 conflict tasks of Experiment 2 and 12 seeds.}\label{tab:primary}
+\begin{tabular}{@{}llrlrrl@{}}\toprule & Comparison & Diff.\ (pp) & 95\% interval & $p$ & $p_\text{Holm}$ & Prediction\\\midrule
+1 & \Read{} $-$ \Prompt & \N{c1} & \N{c1-ci} & \N{c1-p} & \N{c1-holm} & positive\\
+2 & \Read{} $-$ \PromptEx & \N{c2} & \N{c2-ci} & \N{c2-p} & \N{c2-holm} & positive\\
+3 & \Mem{} $-$ \Read & \N{c3} & \N{c3-ci} & \N{c3-p} & \N{c3-holm} & negative\\
+4 & \Split{} $-$ \MixL & \N{c4} & \N{c4-ci} & \N{c4-p} & \N{c4-holm} & no detectable difference\\
+5 & \Var{} $-$ \Read & \N{c5} & \N{c5-ci} & \N{c5-p} & \N{c5-holm} & no detectable difference\\\bottomrule\end{tabular}\end{table}
+\paragraph{Training with the manual transfers best.} \Read{} reaches \N{read}\% on unseen rules, against \N{u-prompt}\% for \Prompt{} and \N{u-ex}\% for \PromptEx{} (Figure~\ref{fig:e1}, Table~\ref{tab:primary}). Both gains survive correction. The examples help the untrained model (\N{ex-prompt}\pp{} \N{ex-prompt-ci}) but do not close the gap, although they are retrieved from three times as many episodes as the trained arms saw.
+\paragraph{Memorizing transfers less.} \Mem{} is \N{c3-abs}\pp{} below \Read{}, even though both have the manual at test time. It did learn its rules: on trained rules without any manual it scores \N{old-mem-same}\%, against \N{old-u-none-same}\% for the untrained model. More data does not help it on new rules (\N{mem}\% with 100 episodes per domain, \N{mem3}\% with 300), while on trained rules it rises from \N{old-mem-same}\% to \N{old-mem3-same}\%. The two arms differ in learning rate, but \Mem{} was equally good at both rates on development data (\N{lr-mem-1}\% and \N{lr-mem-3}\%). They also differ in training rows, because \Mem{} has the extra rule questions and thus twice the steps.
+\paragraph{Random rules: no confirmed gain.} \Var{} is \N{c5-abs}\pp{} above \Read{}, with an interval that includes zero. Constant rules are thus enough to obtain most of the transfer in this setting; we cannot exclude a gain of up to about 10\pp{}.
+\paragraph{What training changes.} Table~\ref{tab:why} assigns each failure to its first cause. Untrained models often never reach the record, mostly after calling a wrong tool (\N{u-prompt-misserr}\% of such cases for \Prompt{} contain a tool error); training almost removes this. It also raises the success rate among the episodes that did reach the record. What remains is nearly all wrong results: the rule was available but was misapplied or miscomputed. One effect goes the wrong way. Writes without consent fall from \N{u-prompt-unauth}\% to \N{read-unauth}\%, but \emph{agreed writes with wrong content rise} from \N{u-prompt-wrong}\% to \N{read-wrong}\% (\Read) and \N{mem-wrong}\% (\Mem). Trained models write more often (\N{read-writes}\% of tasks for \Read{}, \N{u-prompt-writes}\% for \Prompt), and a write is also somewhat more likely to be wrong (\N{read-wrongper}\% and \N{mem-wrongper}\% of writes, against \N{u-prompt-wrongper}\%).
+\begin{table}[t]\centering\small\caption{Unseen rules: first cause of failure (\% of all tasks), wrong writes, and total input tokens per task. State errors and false claims of saving, at most \N{why-u-prompt-signal}\% as first cause, are omitted.}\label{tab:why}
+\begin{tabular}{@{}lrrrr@{\hspace{1em}}rr@{}}\toprule & Success & Record not consulted & Write without consent & Wrong result & Wrong write & Input tokens\\\midrule
+\Prompt & \N{u-prompt} & \N{why-u-prompt-nolookup} & \N{why-u-prompt-unauth} & \N{why-u-prompt-value} & \N{u-prompt-wrong} & \N{u-prompt-in}\\
+\PromptEx & \N{u-ex} & \N{why-u-ex-nolookup} & \N{why-u-ex-unauth} & \N{why-u-ex-value} & \N{u-ex-wrong} & \N{u-ex-in}\\
+\Mem & \N{mem} & \N{why-mem-nolookup} & \N{why-mem-unauth} & \N{why-mem-value} & \N{mem-wrong} & \N{mem-in}\\
+\Read & \N{read} & \N{why-read-nolookup} & \N{why-read-unauth} & \N{why-read-value} & \N{read-wrong} & \N{read-in}\\
+\Var & \N{var} & \N{why-var-nolookup} & \N{why-var-unauth} & \N{why-var-value} & \N{var-wrong} & \N{var-in}\\\bottomrule\end{tabular}\end{table}
+\paragraph{Trained rules that change.} Table~\ref{tab:old} tests rules that were in the training data, unchanged or changed. When a rule changes, retrieved episodes become a liability for the untrained model: with the new manual \emph{and} old examples, it gives the outdated answer on \N{stale-u-ex-changed}\% of tasks. Trained arms do so on at most \N{stale-trained-max}\%. We did not find that memorized rules strongly override a new manual.
+\begin{table}[t]\centering\small\caption{Trained rules (288 tasks per condition; trained arms use 3 seeds). \emph{Unchanged}: \Mem{} gets no manual, the others do. \emph{Changed}: new manual given. \emph{Notice}: only a change notice is added to the arm's usual prompt. Outdated: answers that match the old rule.}\label{tab:old}
+\begin{tabular}{@{}lrrrrr@{}}\toprule & Unchanged & Changed & Notice & Outdated (changed) & Outdated (notice)\\\midrule
+\Prompt & \N{old-u-prompt-same} & \N{old-u-prompt-changed} & \N{old-u-prompt-notice} & \N{stale-u-prompt-changed} & \N{stale-u-prompt-notice}\\
+\PromptEx & \N{old-u-ex-same} & \N{old-u-ex-changed} & \N{old-u-ex-notice} & \N{stale-u-ex-changed} & \N{stale-u-ex-notice}\\
+\Mem & \N{old-mem-same} & \N{old-mem-changed} & \N{old-mem-notice} & \N{stale-mem-changed} & \N{stale-mem-notice}\\
+\Read & \N{old-read-same} & \N{old-read-changed} & \N{old-read-notice} & \N{stale-read-changed} & \N{stale-read-notice}\\
+\Var & \N{old-var-same} & \N{old-var-changed} & \N{old-var-notice} & \N{stale-var-changed} & \N{stale-var-notice}\\
+\Mem, 300 & \N{old-mem3-same} & \N{old-mem3-changed} & \N{old-mem3-notice} & \N{stale-mem3-changed} & \N{stale-mem3-notice}\\
+\Read, 300 & \N{old-read3-same} & \N{old-read3-changed} & \N{old-read3-notice} & \N{stale-read3-changed} & \N{stale-read3-notice}\\\bottomrule\end{tabular}\end{table}
+
+\section{Experiment 2: one model or one per domain?}\label{sec:e2}
+We test splitting where it should help most: rules are memorized, and the same record state requires a different action in each domain. \Split{} is three rank-16 adapters, each trained on one domain and applied to tasks of that domain. \Routed{} uses the same adapters but lets the untrained model pick the domain (\N{route-clash} correct). \MixS{} and \MixL{} are single adapters trained on all domains; \MixL{} has the total capacity of \Split{} and is the planned control. The main test has 192 new tasks on the 48 unseen families, all with an abnormal state, and gives the manual.
+\begin{figure}[t]\centering\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1,horizontal sep=2.9cm},height=4.7cm,width=6.2cm,xmin=0,xmax=80,xlabel={Task success (\%)},ymin=.4,ymax=4.6,ytick={1,...,4},yticklabels={\Routed,\Split,\MixL,\MixS},xmajorgrids,grid style={gray!25},tick label style={font=\small},label style={font=\small},title style={font=\small}]
+\nextgroupplot[title={Unseen rules, manual given}]
+\addplot[only marks,mark=*,mark size=1.6pt,blue!60!black,opacity=.55] table[x=x,y=y]{fig-e2.dat};
+\addplot[only marks,mark=|,mark size=7pt,very thick,black] table[x=x,y=y]{fig-e2-mean.dat};
+\nextgroupplot[title={Trained rules, no manual}]
+\addplot[only marks,mark=*,mark size=1.6pt,blue!60!black,opacity=.55] table[x=x,y=y]{fig-e2old.dat};
+\addplot[only marks,mark=|,mark size=7pt,very thick,black] table[x=x,y=y]{fig-e2old-mean.dat};
+\end{groupplot}\end{tikzpicture}
+\caption{Splitting by domain when domains conflict. Left: the planned test (12 seeds; 8 for \MixS). Right: recall of trained rules (8 seeds, secondary).}\label{fig:e2}\end{figure}
+\paragraph{With a manual, no confirmed benefit.} After 8 seeds the interval of comparison 4 had a half-width of \N{c4first-half}\pp{} (\N{c4first} \N{c4first-ci}), which triggered the planned extension to 12. The final difference is \N{c4}\pp{} \N{c4-ci}. The interval excludes zero, but the corrected $p$ is \N{c4-holm}, so we do not count it as confirmed. We also doubt that it shows a benefit of splitting. \MixL{} is unstable: \N{mix48-low} of its \N{mix48-n} seeds stay below 20\%, and it handles only \N{mix48-sig}\% of the abnormal states correctly, against \N{mix16-sig}\% for \MixS{}. The learning rate had been selected at rank 16 and was not tuned again for rank 48, so the control may be weak. Against the simpler \MixS{} (\N{mix16}\%), \Split{} is \emph{lower} by \N{split-mix16-abs}\pp{} \N{split-mix16-ci} and \Routed{} by \N{routed-mix16-abs}\pp{} \N{routed-mix16-ci} (exploratory). Each domain adapter sees only its own 100 episodes and 24 rules, which may limit transfer.
+\paragraph{Without a manual, splitting helps.} When trained rules must be recalled without a manual, \Split{} reaches \N{coldsplit}\% and \Routed{} \N{coldrouted}\%, against \N{cold16}\% and \N{cold48}\% for the mixed adapters (\Routed{} $-$ \MixS: \N{cold-routed-16}\pp{} \N{cold-routed-16-ci}, exploratory). State handling explains much of this: it is correct in \N{cold16-sig}\% of cases for \MixS{} and \N{coldsplit-sig}\% for \Split{}. A mixed adapter confuses the domains' tables when it must recall them. With the manual in the prompt, the same \MixS{} adapters handle \N{mix16-sig}\% correctly.
+\paragraph{Is it the conflict?} The plan called for repeating the split without conflict if the lower bound of comparison 4 exceeded zero, which happened after the extension.
+Here all domains share one state table, and everything else is as before (8 seeds, exploratory). On trained rules without a manual, \Split{} reaches \N{poldsplit}\% and \MixS{} \N{pold16}\% (\N{pold-split-16}\pp{} \N{pold-split-16-ci}). With conflict the same difference was \N{cold-split-16}\pp{} \N{cold-split-16-ci}, so the gain from splitting in the previous paragraph depends on the conflict. \MixS{} now handles \N{pold16-sig}\% of the states correctly from memory. On unseen rules with the manual, \Split{} (\N{pnewsplit}\%) is again below \MixS{} (\N{pnew16}\%; \N{pnew-split-16}\pp{} \N{pnew-split-16-ci}). Against \MixL{} no difference is resolved: \N{pold-split-48}\pp{} \N{pold-split-48-ci} on trained and \N{pnew-split-48}\pp{} \N{pnew-split-48-ci} on unseen rules.
+\paragraph{A failed training run.} One of the 8 \MixL{} runs in this control (seed 1004) diverged: its loss rose above 5 and it solved no task. Training it again with the same seed gave an identical adapter, so this was not a hardware fault. All figures above include it, since the plan reports every seed. Without it, \Split{} $-$ \MixL{} is \N{pold-split-48x}\pp{} \N{pold-split-48x-ci} on trained and \N{pnew-split-48x}\pp{} \N{pnew-split-48x-ci} on unseen rules. Splitting shows no confirmed gain either way; for trained rules, leaving the run out favours the mixed adapter. The failure is consistent with a learning rate that is too high for rank 48, which we did not test.
+
+\section{Experiment 3: other sizes, experts, and mixture of agents}\label{sec:e3}
+All results here were planned as secondary and are uncorrected.
+\paragraph{A smaller model.} On Qwen3-4B with 5 seeds, the order of Experiment 1 repeats with larger gaps (Figure~\ref{fig:e1}, right): \Read{} $-$ \Prompt{} is \N{f1}\pp{} \N{f1-ci}, \Read{} $-$ \PromptEx{} is \N{f2}\pp{} \N{f2-ci}, and \Mem{} $-$ \Read{} is \N{f3}\pp{} \N{f3-ci}. The trained 4B model reaches \N{f-read}\%, the same level as the trained 8B model (\N{read}\%), although untrained it is far behind (\N{f-prompt}\% against \N{u-prompt}\%).
+\paragraph{Separate expert models.} We fully fine-tuned Qwen3-1.7B on \Read{} data, as three domain experts or one mixed model (5 seeds each). A pilot had shown that this size fails on unseen rules, so the test uses trained rules, unchanged and changed. The mixed model reaches \N{s-mix}\%, experts \N{s-exp}\% with the correct domain and \N{s-routed}\% with a router (\N{s-routed-mix}\pp{} \N{s-routed-mix-ci} against the mixed model). We see no advantage for experts, which also need three times the storage; the interval is wide.
+\paragraph{Mixture of agents.} In the spirit of \citet{wang2024moa}, the two other domains' adapters each propose a solution and the task's own adapter reads both and acts (3 seeds, conflict test). This gives \N{m-moa}\%, against \N{m-single}\% for the single adapter and \N{m-best}\% for sampling the same adapter three times and picking one answer by checks that need no reference answer. Differences are within noise (\N{moa-single}\pp{} \N{moa-single-ci} against the single adapter), while total input rises from \N{m-single-in} to \N{moa-total} tokens per task. The proposers solve only \N{moa-prop}\% of these tasks alone, so designs with stronger proposers may behave differently.
+
+\section{Discussion}\label{sec:disc}
+\paragraph{Q1.} In our setting the useful thing to put into the weights is the \emph{procedure}: consult the record, find the clause, handle the state, compute, write only with consent. The clauses are better left in the manual, where they can change without retraining. Training with the manual in view teaches the procedure in the form in which it will be used; training without it teaches recall, which is of no use for a rule that did not exist.
+\paragraph{Q2.} With a manual, one mixed rank-16 adapter was at least as good as three domain adapters in every comparison we ran on unseen rules, and it needs no router. Splitting is worth considering when conflicting rules must be memorized and no manual can be supplied. Both conditions matter: supplying the manual or removing the conflict was enough for the gain to disappear in our tests.
+\paragraph{Seeds matter.} Retraining with another seed moved the score of the same method by as much as \N{read-min}--\N{read-max}\% (\Read), \N{var-min}--\N{var-max}\% (\Var) and \N{mix48-min}--\N{mix48-max}\% (\MixL). In our pilot a single seed suggested a 14\pp{} gain for \Var{}; with 8 seeds and matched learning rates, \N{c5-abs}\pp{} remained. Single-seed comparisons of this kind are unsafe.
+\paragraph{Limitations.}
+(i) The tasks are synthetic, in Chinese, and come from a single source: they were written by an AI assistant, and the author approved the rule descriptions. Rules are short and explicit, and the needed clause is always in the manual. Retrieval from long policy documents and tacit judgement are not tested. Education tasks check verifiable outcomes, not teaching quality.
+(ii) All models are from one family, are small, and ran without thinking mode. Larger or reasoning models may need no training for this; in \citet{pornpichitsuwan2026flow}, an untrained 27B model nearly matched the trained 9B one.
+(iii) Part of the gain over untrained models is learning this environment's tool protocol, and we cannot fully separate it from learning to apply rules. The comparison of \Mem{} and \Read{} is less exposed to this, since both learn the protocol.
+(iv) The best arm solves \N{var}\% of the tasks and makes wrong writes. None of these agents is ready for unsupervised use.
+(v) With 48 rule families, differences below roughly 10\pp{} are often not resolvable. An interval that includes zero does not show equality.
+
+\section{Conclusion}
+Train the agent to read the manual, and keep the rules in it. With equal data, this beat prompting, prompting with examples, and memorizing the rules on rules never seen in training, at two model sizes. We found no confirmed reason to split the model by domain as long as the manual is available, or as long as the domains do not contradict each other.
+
+\paragraph{Data, code and models.} The task generator, data, training and evaluation code and per-task outputs are in the repository \url{https://github.com/xiongwilee/context-or-weights}. The main model (\Read, 300 episodes per domain, seed 1001, named before the tests were run) is available as \url{https://huggingface.co/xiongwilee/context-or-weights-qwen3-8b-lora}.
+\paragraph{Use of AI assistance.} An AI assistant (Claude) helped to design the study, wrote most of the code and tasks, ran the experiments and drafted this text under the direction of the author.
+
+\bibliographystyle{plainnat}\bibliography{refs}
+\clearpage\appendix
+\section{中文摘要}
+使用工具的智能体需要遵守业务规则。规则可以放在提示词里，也可以训练进权重；如果训练，可以用一个模型服务所有领域，也可以每个领域各用一个。我们在同一批任务、同样数据量和多个随机种子下比较这些做法，主要考题是\textbf{训练中从没出现过的规则}，考试时提供手册。在 Qwen3-8B 上，不训练、只给手册的成绩是 \N{u-prompt}\%，再加 4 条示例是 \N{u-ex}\%；把规则背进权重是 \N{mem}\%；带着手册训练是 \N{read}\%，比“手册加示例”高 \N{c2-abs} 个百分点，比“背规则”高 \N{c3-abs} 个百分点，两项在校正五个预定比较后都成立。Qwen3-4B 上顺序相同。训练时随机改规则只多 \N{c5-abs} 个百分点，不能确定有用。有手册时，没有证实按领域拆分有好处；只有互相冲突的规则必须靠记忆时，拆分才明显更好；没有冲突时，这个好处就消失了。最好的做法仍有近一半任务失败，训练后写错内容的比例还会上升。对这类任务，我们的建议是：把“怎么查、怎么用规则”训练进权重，把规则本身留在手册里。
+
+\section{Departures from the plan}\label{app:dev}
+The plan was frozen on 24 December 2026 (45 files with SHA-256 hashes) before any model saw the test sets. Hashes were checked again before every analysis. All departures below were made before the freeze and used development data only, unless stated.
+\begin{enumerate}
+\item \textbf{Earlier work.} The project had explored training on related tasks before, and we had seen those results. No earlier adapter, seed or score is used here. An earlier version of the task set was replaced because its shopping and education tasks addressed staff and not end users.
+\item \textbf{Main question.} An early pilot (3 seeds, old task set) led us to drop random rules as the main topic and make unseen rules the main test.
+\item \textbf{Tool description.} After untrained models misread the tool list in a first probe on development tasks, the shared system prompt was rewritten with one JSON example per tool. All arms use it.
+\item \textbf{Learning rate of \Read{}.} Our rule was to keep $3\times10^{-5}$ unless another rate was better with an interval above zero. For \Read{}, $10^{-5}$ was better by \N{lr-read-13-abs}\pp{} \N{lr-read-13-ci}, which did not meet the rule. We switched anyway, because all three seeds were better.
+\item \textbf{\Var{} as a planned comparison.} It was promoted by a threshold (at least 5\pp{} over \Read{} with 3 seeds at $3\times10^{-5}$) written after one of the three seeds was known. It then got 3 more runs at $10^{-5}$, was assigned that rate, and its prediction was changed from positive to no detectable difference.
+\item \textbf{Test material before the freeze.} Programs generated and checked the test sets, and printed only counts. The author approved the descriptions of the 80 shopping and education rules, but no human check of sampled tasks had been recorded at the time of this draft.
+\item \textbf{After the freeze.} The seed extension of comparison 4 and the no-conflict control follow conditions written in the frozen plan. In that control one run diverged; it is kept in all main figures, and results without it are given only next to them. The analysis scripts for reporting were written after the freeze; the statistical functions they call were frozen.
+\end{enumerate}
+
+\section{Learning-rate selection}\label{app:lr}
+\begin{table}[h]\centering\small\caption{Development results by learning rate. 8B: unseen development rules (30 families, 90 tasks), 3 seeds. 1.7B: trained rules, unchanged and changed, 2 seeds. Bold: chosen.}
+\begin{tabular}{@{}lrrr@{}}\toprule & $10^{-5}$ & $3\times10^{-5}$ & $10^{-4}$\\\midrule
+\Mem{}, 8B & \N{lr-mem-1} & \textbf{\N{lr-mem-3}} & \N{lr-mem-10}\\\Read{}, 8B & \textbf{\N{lr-read-1}} & \N{lr-read-3} & \N{lr-read-10}\\\Var{}, 8B & \textbf{\N{lr-var-1}} & \N{lr-var-3} & --\\Full fine-tuning on \Read{} data, 1.7B & \textbf{\N{lr-full-1}} & \N{lr-full-3} & \N{lr-full-10}\\\bottomrule\end{tabular}\end{table}
+\noindent No rate below $10^{-5}$ was tried. The 4B runs use the 8B rates, and \MixL{} and \Split{} use the rate of \Mem{}.
+
+\section{Results by seed and domain}
+\begin{table}[h]\centering\footnotesize\caption{Success on unseen rules by domain and by seed (seed numbers from 1001 upwards).}
+\begin{tabularx}{\linewidth}{@{}lrrrrX@{}}\toprule & Mean & Shop & Edu. & Code & Seeds\\\midrule
+\multicolumn{6}{@{}l}{\emph{Experiment 1, 8B}}\\
+\Prompt & \N{u-prompt} & \N{u-prompt-shop} & \N{u-prompt-edu} & \N{u-prompt-code} & --\\
+\PromptEx & \N{u-ex} & \N{u-ex-shop} & \N{u-ex-edu} & \N{u-ex-code} & --\\
+\Mem & \N{mem} & \N{mem-shop} & \N{mem-edu} & \N{mem-code} & \N{mem-seeds}\\
+\Read & \N{read} & \N{read-shop} & \N{read-edu} & \N{read-code} & \N{read-seeds}\\
+\Var & \N{var} & \N{var-shop} & \N{var-edu} & \N{var-code} & \N{var-seeds}\\
+\Mem, 300 & \N{mem3} & \N{mem3-shop} & \N{mem3-edu} & \N{mem3-code} & \N{mem3-seeds}\\
+\Read, 300 & \N{read3} & \N{read3-shop} & \N{read3-edu} & \N{read3-code} & \N{read3-seeds}\\
+\multicolumn{6}{@{}l}{\emph{Experiment 2, conflict tasks, 8B}}\\
+\MixS & \N{mix16} & \N{mix16-shop} & \N{mix16-edu} & \N{mix16-code} & \N{mix16-seeds}\\
+\MixL & \N{mix48} & \N{mix48-shop} & \N{mix48-edu} & \N{mix48-code} & \N{mix48-seeds}\\
+\Split & \N{split} & \N{split-shop} & \N{split-edu} & \N{split-code} & \N{split-seeds}\\
+\Routed & \N{routed} & \N{routed-shop} & \N{routed-edu} & \N{routed-code} & \N{routed-seeds}\\
+\multicolumn{6}{@{}l}{\emph{Experiment 2, no-conflict control, 8B (\MixS{} is \Mem{} above)}}\\
+\MixL & \N{pnew48} & \N{pnew48-shop} & \N{pnew48-edu} & \N{pnew48-code} & \N{pnew48-seeds}\\
+\Split & \N{pnewsplit} & \N{pnewsplit-shop} & \N{pnewsplit-edu} & \N{pnewsplit-code} & \N{pnewsplit-seeds}\\
+\multicolumn{6}{@{}l}{\emph{Experiment 3, 4B}}\\
+\Prompt & \N{f-prompt} & \N{f-prompt-shop} & \N{f-prompt-edu} & \N{f-prompt-code} & --\\
+\PromptEx & \N{f-ex} & \N{f-ex-shop} & \N{f-ex-edu} & \N{f-ex-code} & --\\
+\Mem & \N{f-mem} & \N{f-mem-shop} & \N{f-mem-edu} & \N{f-mem-code} & \N{f-mem-seeds}\\
+\Read & \N{f-read} & \N{f-read-shop} & \N{f-read-edu} & \N{f-read-code} & \N{f-read-seeds}\\\bottomrule\end{tabularx}\end{table}
+
+\begin{table}[h]\centering\small\caption{Exploratory comparisons on 8B, uncorrected.}
+\begin{tabular}{@{}lrl@{\hspace{2em}}lrl@{}}\toprule Comparison & Diff. & 95\% interval & Comparison & Diff. & 95\% interval\\\midrule
+\Mem{} $-$ \Prompt & \N{mem-prompt} & \N{mem-prompt-ci} & \Split{} $-$ \MixS & \N{split-mix16} & \N{split-mix16-ci}\\
+\Mem{} $-$ \PromptEx & \N{mem-ex} & \N{mem-ex-ci} & \Routed{} $-$ \MixS & \N{routed-mix16} & \N{routed-mix16-ci}\\
+\Var{} $-$ \PromptEx & \N{var-ex} & \N{var-ex-ci} & \Routed{} $-$ \MixL & \N{routed-mix48} & \N{routed-mix48-ci}\\
+\Read{}, 300 $-$ 100 & \N{read3-read} & \N{read3-read-ci} & \MixL{} $-$ \MixS & \N{mix48-mix16} & \N{mix48-mix16-ci}\\
+\Mem{}, 300 $-$ 100 & \N{mem3-mem} & \N{mem3-mem-ci} & MoA $-$ best of three & \N{moa-best} & \N{moa-best-ci}\\
+\Mem{} $-$ \Read{}, 300 & \N{mem3-read3} & \N{mem3-read3-ci} & MoA $-$ \MixS & \N{moa-mix} & \N{moa-mix-ci}\\\bottomrule\end{tabular}\end{table}
+\paragraph{No-conflict control, trained rules without a manual, by seed.} \MixS: \N{pold16-seeds}. \MixL: \N{pold48-seeds}. \Split: \N{poldsplit-seeds}.
+\paragraph{Other test sets of Experiment 2.} On the conflict version of the Experiment~1 tasks, of which 90 of 192 have an abnormal state (3 seeds), \MixS{} scores \N{cnew16}\%, \MixL{} \N{cnew48}\%, \Split{} \N{cnewsplit}\% and \Routed{} \N{cnewrouted}\%. On 120 cross-domain requests that ask for two things at once, all arms are near zero (\N{ccross16}\%, \N{ccross48}\%, \N{ccrosssplit}\% and \N{ccrossrouted}\%), so we draw no conclusion from them. The router's accuracy is not meaningful there, because only the second of the two domains is labelled.
+
+\section{Task set and training details}
+\begin{itemize}
+\item \textbf{Splits.} Training: 1,000 trajectories per domain and arm, paired across arms in facts and wording; the runs use the first 100 or 300. Development: 72 base tasks on trained rules in 3 conditions, and 90 tasks on 30 further rule families that occur in neither training nor test. Test: 288 base tasks on trained rules in 3 conditions, 192 tasks on 48 unseen families, 192 further conflict tasks on the same families, and 120 cross-domain tasks per setting.
+\item \textbf{Separation.} Training and test use disjoint phrasings. Numeric values are split in advance, so test values do not occur in training rules.
+\item \textbf{Checks.} A second implementation of every rule agreed with the first on 28,800 random comparisons. All reference solutions pass the scorer. Constructed wrong results, missing lookups, unauthorized writes, outdated answers and false claims are all rejected. A lookup table from rule name to old answer scores 0\% on changed rules.
+\item \textbf{Training.} Adam, constant learning rate, LoRA scale 20, no dropout, bf16 weights, whole trajectories of at most 2,048 tokens. With 100 episodes per domain, \Read{} takes 150 steps and \Mem{} 300 steps, because of its rule questions. Both contain a similar number of target tokens (about 23,000 and 27,000).
+\item \textbf{Software and hardware.} MLX 0.33.0 and mlx-lm 0.32.2 on one Apple M5 Pro machine with 48\,GB of memory. An 8B run with 100 episodes per domain takes about half an hour.
+\end{itemize}
+\end{document}
